@@ -1,0 +1,4378 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Снежный Переполох: Крио-Счётчик</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #0b192c;
+      color: #f8fafc;
+      touch-action: none;
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .glass-panel {
+      background: rgba(10, 25, 47, 0.94);
+      border: 1px solid rgba(186, 230, 253, 0.35);
+      box-shadow: 0 12px 32px rgba(2, 12, 27, 0.65);
+    }
+
+    .glass-light {
+      background: rgba(15, 36, 66, 0.85);
+      border: 1px solid rgba(224, 242, 254, 0.32);
+    }
+
+    .story-dialog-panel {
+      background: #08172b;
+      border: 2px solid rgba(125, 211, 252, 0.65);
+      box-shadow: 0 16px 40px rgba(2, 12, 27, 0.85);
+    }
+
+    @keyframes floatUpFade {
+      0% {
+        opacity: 0;
+        transform: translate(-50%, 6px) scale(0.92);
+      }
+      18% {
+        opacity: 1;
+        transform: translate(-50%, -4px) scale(1.04);
+      }
+      100% {
+        opacity: 0;
+        transform: translate(-50%, -46px) scale(0.98);
+      }
+    }
+
+    .floating-gain {
+      position: fixed;
+      pointer-events: none;
+      z-index: 45;
+      font-weight: 800;
+      text-shadow: 0 3px 12px rgba(0, 0, 0, 0.65);
+      animation: floatUpFade 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes panelReveal {
+      0% {
+        opacity: 0;
+        transform: translateY(14px) scale(0.985);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .story-panel-enter {
+      animation: panelReveal 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.45);
+      }
+      50% {
+        box-shadow: 0 0 24px 6px rgba(56, 189, 248, 0.25);
+      }
+    }
+
+    .btn-primary-cryo {
+      background: linear-gradient(135deg, #0284c7 0%, #06b6d4 50%, #38bdf8 100%);
+      box-shadow: 0 8px 24px rgba(14, 165, 233, 0.45);
+      transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.2s ease;
+    }
+
+    .btn-primary-cryo:hover {
+      filter: brightness(1.08);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px rgba(56, 189, 248, 0.6);
+    }
+
+    .btn-primary-cryo:active {
+      transform: translateY(1px) scale(0.98);
+    }
+
+    @keyframes talkBob {
+      0%, 100% { transform: scaleY(1); }
+      50% { transform: scaleY(1.22); }
+    }
+
+    .talk-bar {
+      animation: talkBob 0.34s ease-in-out infinite;
+    }
+
+    /* Кастомный скроллбар для магазина */
+    .shop-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .shop-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.35);
+      border-radius: 9999px;
+    }
+    .shop-scroll::-webkit-scrollbar-thumb {
+      background: rgba(125, 211, 252, 0.35);
+      border-radius: 9999px;
+    }
+    .shop-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(125, 211, 252, 0.55);
+    }
+  </style>
+</head>
+<body>
+  <!-- Основной 3D-холст -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Контейнер всплывающих цифр (+$ / +кг / волны) -->
+  <div id="floating-layer" class="fixed inset-0 pointer-events-none z-40"></div>
+
+  <!-- Верхний HUD (виден во время игры) -->
+  <header id="hud-top" class="hidden fixed top-0 left-0 right-0 z-20 p-2.5 sm:p-4 pointer-events-none">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-start justify-between gap-2 sm:gap-3">
+      <!-- Левая группа: Баланс, Ведро, Тариф и Волна -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3 pointer-events-auto">
+        <!-- Баланс крио-рублей -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2.5">
+          <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center text-amber-300 font-black text-base sm:text-lg">
+            ₸
+          </div>
+          <div>
+            <div class="text-[10px] sm:text-xs uppercase tracking-wider text-sky-200/75 font-semibold">Баланс</div>
+            <div id="hud-money" class="text-base sm:text-xl font-extrabold text-amber-300 tabular-nums">0 ₸</div>
+          </div>
+        </div>
+
+        <!-- Заполненность контейнера/ведра -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 min-w-[155px] sm:min-w-[195px]">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span id="hud-bucket-name" class="text-[10px] sm:text-xs uppercase tracking-wider text-sky-200/80 font-semibold truncate">
+              Старое оцинкованное ведро
+            </span>
+            <span id="hud-snow-text" class="text-xs sm:text-sm font-bold text-cyan-200 tabular-nums whitespace-nowrap">
+              0 / 20 кг
+            </span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-900/75 rounded-full overflow-hidden border border-sky-300/20">
+            <div id="hud-snow-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-cyan-400 via-sky-300 to-white transition-all duration-150"></div>
+          </div>
+        </div>
+
+        <!-- Тариф за кг & Волна -->
+        <div class="glass-panel rounded-2xl px-3 py-2 sm:px-3.5 sm:py-2.5 flex items-center gap-3">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-sky-200/70 font-semibold">Тариф</div>
+            <div id="hud-rate" class="text-xs sm:text-sm font-bold text-emerald-300 tabular-nums">8.0 ₸/кг</div>
+          </div>
+          <div class="h-6 w-px bg-sky-200/20"></div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-sky-200/70 font-semibold">Волна</div>
+            <div id="hud-wave" class="text-xs sm:text-sm font-bold text-sky-200 tabular-nums">1</div>
+          </div>
+        </div>
+
+        <!-- Текущая локация и сюжетная цель -->
+        <div class="hidden lg:flex glass-panel rounded-2xl px-3.5 py-2 items-center gap-2.5 max-w-sm">
+          <div class="text-xl" id="hud-loc-icon">🏘️</div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span id="hud-loc-name" class="text-xs font-extrabold text-cyan-200 truncate">Двор «Северный»</span>
+              <span class="text-sky-300/50">•</span>
+              <span id="hud-phase-title" class="text-xs font-bold text-amber-300 truncate">Этап 1: Двор «Северный»</span>
+            </div>
+            <div id="hud-phase-goal" class="text-[11px] text-sky-100/80 truncate">
+              Сдайте 30 кг снега во дворе и накопите 120 ₸
+            </div>
+          </div>
+        </div>
+
+        <!-- Переключатель локаций -->
+        <div id="location-switcher" class="glass-panel rounded-2xl p-1 flex items-center gap-1">
+          <button data-loc="courtyard" class="loc-btn px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer bg-cyan-500/30 text-white border border-cyan-300/40">
+            🏘️ Двор
+          </button>
+          <button data-loc="mansion" class="loc-btn px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer text-sky-200/80 hover:bg-white/10">
+            🏰 Особняк
+          </button>
+          <button data-loc="port" class="loc-btn px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer text-sky-200/80 hover:bg-white/10">
+            ⚓ Крио-Порт
+          </button>
+          <button data-loc="resort" class="loc-btn px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer text-sky-200/80 hover:bg-white/10">
+            ⛷️ Курорт
+          </button>
+        </div>
+
+        <!-- Прогресс расчистки текущей локации -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 sm:px-4 sm:py-2.5 min-w-[140px] sm:min-w-[175px]">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-[10px] sm:text-xs uppercase tracking-wider text-sky-200/80 font-semibold">Расчистка</span>
+            <span id="hud-clear-pct" class="text-xs sm:text-sm font-bold text-emerald-300 tabular-nums">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-900/75 rounded-full overflow-hidden border border-sky-300/20">
+            <div id="hud-clear-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 transition-all duration-150"></div>
+          </div>
+        </div>
+
+        <!-- Кнопка Магазина -->
+        <button id="btn-open-shop" class="btn-primary-cryo rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-2.5 text-white font-extrabold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer">
+          <span>🛒</span>
+          <span>Магазин</span>
+          <span class="hidden sm:inline text-[11px] px-1.5 py-0.5 rounded-md bg-white/20 font-semibold">B / TAB</span>
+        </button>
+
+        <!-- Кнопка Звука -->
+        <button id="btn-toggle-sound" title="Включить/выключить звук" class="glass-panel hover:bg-sky-900/70 rounded-2xl p-2.5 sm:px-3.5 sm:py-2.5 text-sky-100 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer">
+          <span id="sound-icon">🔊</span>
+          <span id="sound-label" class="hidden lg:inline">Звук</span>
+        </button>
+
+        <!-- Кнопка Сюжета / Лога -->
+        <button id="btn-open-lore" title="Сюжет, пролог и радио-лог" class="glass-panel hover:bg-sky-900/70 rounded-2xl px-3 py-2.5 sm:px-3.5 sm:py-2.5 text-sky-100 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer">
+          <span>📜</span>
+          <span class="hidden sm:inline">Сюжет / Лог</span>
+        </button>
+
+        <!-- Кнопка Сброса прогресса -->
+        <button id="btn-reset-progress" title="Сбросить весь сохранённый прогресс" class="glass-panel hover:bg-rose-900/60 border-rose-300/30 rounded-2xl px-3 py-2.5 sm:px-3.5 sm:py-2.5 text-rose-100 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer">
+          <span>🔄</span>
+          <span class="hidden xl:inline">Сброс</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Мини-баннер событий/уведомлений и реплик Инженера Орлова -->
+    <div id="event-toast" class="mt-3 mx-auto max-w-xl hidden">
+      <div class="glass-panel border-cyan-300/40 rounded-2xl px-4 py-2.5 text-center text-xs sm:text-sm font-semibold text-cyan-100 shadow-lg">
+        <span id="event-toast-text"></span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Нижняя контекстная подсказка и сенсорное управление -->
+  <footer id="hud-bottom" class="hidden fixed bottom-0 left-0 right-0 z-20 p-2.5 sm:p-4 pointer-events-none">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <!-- Подсказка действия рядом с сугробом или приёмником -->
+      <div id="context-prompt" class="glass-panel rounded-2xl px-4 py-2 text-xs sm:text-sm font-semibold text-sky-100 flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+        <span id="context-prompt-text">Подойдите к сугробу и нажмите ЛКМ, Пробел или E, чтобы копать</span>
+      </div>
+
+      <!-- Кнопки управления для мыши/тачскрина -->
+      <div class="flex items-center gap-2 pointer-events-auto">
+        <button id="btn-dig-action" class="glass-light hover:bg-sky-400/25 active:scale-95 rounded-2xl px-4 py-2 text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 transition cursor-pointer">
+          <span>⛏️</span>
+          <span>Копать (ЛКМ / Пробел)</span>
+        </button>
+        <div class="hidden xl:flex glass-panel rounded-2xl px-3.5 py-2 text-xs text-sky-200/80 items-center gap-3">
+          <span><b>WASD / Стрелки</b> — идти</span>
+          <span><b>ЛКМ / Пробел</b> — копать</span>
+          <span><b>E / Зона приёмника</b> — сдать</span>
+          <span><b>B / TAB</b> — магазин</span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ПОШАГОВЫЙ СЮЖЕТНЫЙ ПРОЛОГ (3D-ПЕРСОНАЖ ИНЖЕНЕР ОРЛОВ НА СЦЕНЕ + ДИАЛОГ) -->
+  <section id="story-modal" class="fixed inset-0 z-50 flex flex-col justify-between p-3 sm:p-6 pointer-events-none">
+    <!-- Верхняя полоса пролога -->
+    <div class="max-w-4xl w-full mx-auto flex flex-wrap items-center justify-between gap-2 pointer-events-auto">
+      <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full story-dialog-panel text-cyan-200 text-xs font-bold uppercase tracking-wider">
+        <span>🎙️ 3D-Сцена • Инженер Орлов</span>
+        <span>•</span>
+        <span id="story-step-badge">Реплика 1 из 3</span>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div class="hidden sm:flex items-center gap-1.5 mr-2" id="story-dots">
+          <span class="story-dot w-6 h-2 rounded-full bg-cyan-300 transition-all"></span>
+          <span class="story-dot w-2.5 h-2 rounded-full bg-white/30 transition-all"></span>
+          <span class="story-dot w-2.5 h-2 rounded-full bg-white/30 transition-all"></span>
+        </div>
+        <button id="btn-skip-story" class="story-dialog-panel px-3.5 py-1.5 rounded-full text-xs font-bold text-sky-100 hover:bg-sky-900/90 transition cursor-pointer">
+          Пропустить сцену →
+        </button>
+      </div>
+    </div>
+
+    <!-- Нижний диалоговый блок с живой речью 3D-персонажа -->
+    <div class="max-w-4xl w-full mx-auto pointer-events-auto">
+      <div id="story-frame-card" class="story-panel-enter story-dialog-panel rounded-3xl p-4 sm:p-6 relative overflow-hidden">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-3">
+            <div id="story-frame-icon" class="w-11 h-11 rounded-2xl bg-amber-400/20 border border-amber-300/45 flex items-center justify-center text-2xl">
+              🧑‍🔧
+            </div>
+            <div>
+              <div class="flex items-center gap-2">
+                <span id="story-speaker-tag" class="text-sm sm:text-base font-extrabold text-amber-300">
+                  Инженер Орлов
+                </span>
+                <span class="inline-flex items-end gap-0.5 h-4 px-1.5 py-0.5 rounded bg-cyan-400/15 border border-cyan-300/30">
+                  <span class="talk-bar w-1 h-2.5 bg-cyan-300 rounded-full"></span>
+                  <span class="talk-bar w-1 h-3.5 bg-cyan-300 rounded-full" style="animation-delay:0.1s"></span>
+                  <span class="talk-bar w-1 h-2 bg-cyan-300 rounded-full" style="animation-delay:0.2s"></span>
+                </span>
+              </div>
+              <div id="story-frame-kicker" class="text-[11px] uppercase tracking-wider text-cyan-200/75 font-semibold">
+                Стоит у Крио-Приёмника • Двор «Северный»
+              </div>
+            </div>
+          </div>
+
+          <h1 id="story-frame-title" class="text-base sm:text-xl font-black tracking-tight text-white/95">
+            Аномалия «Хроно-Снег»
+          </h1>
+        </div>
+
+        <div id="story-frame-body" class="space-y-2 text-sm sm:text-base text-sky-50 leading-relaxed mb-4">
+          <p>
+            «Эй, боец! Слышишь этот гул? Ночью накрыло весь район аномалией <strong class="text-cyan-300">“Хроно-Снег”</strong> — сугробы выросли за минуты, а тепло ушло в минус.»
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-sky-200/15">
+          <div class="flex items-center gap-2">
+            <button id="btn-story-prev" class="px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold bg-white/10 hover:bg-white/20 text-sky-100 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed">
+              ← Назад
+            </button>
+            <button id="btn-story-next" class="px-5 py-2 rounded-2xl text-xs sm:text-sm font-bold bg-sky-500/35 hover:bg-sky-500/50 border border-sky-300/45 text-white transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+              Дальше (Пробел) →
+            </button>
+          </div>
+
+          <button id="btn-start-game" class="btn-primary-cryo rounded-2xl px-6 py-2.5 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 cursor-pointer">
+            <span>⛏️</span>
+            <span>Начать смену</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- МОДАЛЬНОЕ ОКНО МАГАЗИНА -->
+  <section id="shop-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-slate-950/75">
+    <div class="glass-panel max-w-4xl w-full max-h-[88vh] rounded-3xl flex flex-col border border-cyan-300/30 overflow-hidden">
+      <!-- Шапка магазина -->
+      <div class="px-5 py-4 sm:px-7 sm:py-5 border-b border-sky-200/15 flex flex-wrap items-center justify-between gap-3 bg-slate-900/40">
+        <div>
+          <div class="flex items-center gap-2.5">
+            <span class="text-2xl">🛒</span>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-white">Крио-Магазин Снаряжения</h2>
+          </div>
+          <p class="text-xs sm:text-sm text-sky-200/75 mt-0.5">Улучшайте инструмент, объём контейнера и доходность уборки</p>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <div class="glass-light rounded-2xl px-4 py-2 text-right">
+            <div class="text-[10px] uppercase tracking-wider text-sky-200/70 font-semibold">Ваш баланс</div>
+            <div id="shop-money" class="text-base sm:text-lg font-extrabold text-amber-300 tabular-nums">0 кр</div>
+          </div>
+
+          <button id="btn-close-shop" class="rounded-2xl px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-sm transition cursor-pointer">
+            ✕ Закрыть
+          </button>
+        </div>
+      </div>
+
+      <!-- Содержимое магазина -->
+      <div class="p-4 sm:p-6 overflow-y-auto shop-scroll space-y-6">
+        <!-- Категория 1: Лопаты -->
+        <div>
+          <h3 class="text-sm sm:text-base font-extrabold uppercase tracking-wider text-cyan-300 mb-3 flex items-center gap-2">
+            <span>⛏️</span>
+            <span>Лопаты и снегоуборочный инструмент</span>
+          </h3>
+          <div id="shop-shovels" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"></div>
+        </div>
+
+        <!-- Категория 2: Вёдра и контейнеры -->
+        <div>
+          <h3 class="text-sm sm:text-base font-extrabold uppercase tracking-wider text-sky-300 mb-3 flex items-center gap-2">
+            <span>🪣</span>
+            <span>Вёдра и крио-контейнеры</span>
+          </h3>
+          <div id="shop-buckets" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+        </div>
+
+        <!-- Категория 3: Снегоуборочные машины -->
+        <div>
+          <h3 class="text-sm sm:text-base font-extrabold uppercase tracking-wider text-emerald-300 mb-3 flex items-center gap-2">
+            <span>🚜</span>
+            <span>Снегоуборочные машины (автосбор и доставка снега)</span>
+          </h3>
+          <div id="shop-machines" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
+        </div>
+
+        <!-- Категория 4: Прокачка характеристик -->
+        <div>
+          <h3 class="text-sm sm:text-base font-extrabold uppercase tracking-wider text-amber-300 mb-3 flex items-center gap-2">
+            <span>⚡</span>
+            <span>Прокачка характеристик</span>
+          </h3>
+          <div id="shop-upgrades" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- МОДАЛЬНОЕ ОКНО СЮЖЕТА, ПРОЛОГА И РАДИО-ЛОГА -->
+  <section id="lore-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/75">
+    <div class="glass-panel max-w-2xl w-full max-h-[86vh] rounded-3xl flex flex-col border border-cyan-300/35 overflow-hidden">
+      <div class="px-5 py-4 border-b border-sky-200/15 flex items-center justify-between gap-3 bg-slate-900/50">
+        <div class="flex items-center gap-2.5">
+          <span class="text-2xl">📜</span>
+          <div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-white">Сюжет, этапы и радиоперехваты</h2>
+            <p class="text-xs text-sky-200/75">Инженер Орлов и сводки по всем локациям</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-replay-prologue" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-500/25 hover:bg-cyan-500/40 text-cyan-100 border border-cyan-300/35 transition cursor-pointer">
+            ▶ Пролог заново
+          </button>
+          <button id="btn-close-lore" class="rounded-xl px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <div class="p-4 sm:p-5 overflow-y-auto shop-scroll space-y-4 text-xs sm:text-sm text-sky-100">
+        <div>
+          <div class="text-xs uppercase tracking-wider text-cyan-300 font-extrabold mb-2">Сюжетные этапы</div>
+          <div id="lore-phases-list" class="space-y-2"></div>
+        </div>
+
+        <div>
+          <div class="text-xs uppercase tracking-wider text-amber-300 font-extrabold mb-2">Радио-журнал</div>
+          <div id="lore-radio-log" class="space-y-1.5"></div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-sky-200/15 flex justify-end bg-slate-900/40">
+        <button id="btn-lore-ok" class="btn-primary-cryo rounded-2xl px-5 py-2 text-xs sm:text-sm font-extrabold text-white cursor-pointer">
+          Понятно, продолжить
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    // --- КОНФИГУРАЦИЯ, ЛОКАЦИИ И КАТАЛОГ УЛУЧШЕНИЙ ---
+    const STORAGE_KEY = 'snow_cryo_counter_save_v1';
+
+    const CONFIG = {
+      arenaRadius: 68,
+      receiverPos: new THREE.Vector3(-18, 0, -16),
+      receiverRadius: 5.8,
+      baseRatePerKg: 14.5,
+      initialMounds: 85,
+      waveClearThreshold: 0.84
+    };
+
+    const LOCATIONS = {
+      courtyard: {
+        id: 'courtyard',
+        name: 'Двор «Северный»',
+        icon: '🏘️',
+        skyColor: 0x7dd3fc,
+        fogColor: 0xbae6fd,
+        groundColor: 0xeef8ff,
+        pathColor: 0x334155,
+        rateMult: 1.0,
+        moundCount: 75,
+        moundBaseKg: 35,
+        unlockMoney: 0,
+        storyTitle: 'Двор «Северный»: Сбой крио-нагрева',
+        storySpeaker: 'Инженер Орлов',
+        storyKicker: 'У Крио-Приёмника • Жилой квартал',
+        storyText:
+          '«Во дворе «Северный» засыпало проезды, арку и детские площадки! Собери первый Хроно-Снег, освободи дороги и накопи средства на контракт миллиардера.»'
+      },
+      mansion: {
+        id: 'mansion',
+        name: 'Особняк миллиардера',
+        icon: '🏰',
+        skyColor: 0x6366f1,
+        fogColor: 0xc7d2fe,
+        groundColor: 0xf8fafc,
+        pathColor: 0xd97706,
+        rateMult: 1.75,
+        moundCount: 85,
+        moundBaseKg: 52,
+        unlockMoney: 10000,
+        storyTitle: 'Особняк миллиардера: Дворец Вектора',
+        storySpeaker: 'Миллиардер Вектор & Орлов',
+        storyKicker: 'Парадный дворец • Тариф ×1.75',
+        storyText:
+          '«Мой дворец с куполом, колоннами, бассейном и парадным въездом утонул в снегу! Расчисти подъездные дороги и территорию — заплачу щедро.»'
+      },
+      port: {
+        id: 'port',
+        name: 'Станция «Крио-Порт»',
+        icon: '⚓',
+        skyColor: 0x0ea5e9,
+        fogColor: 0x99f6e4,
+        groundColor: 0xdbeafe,
+        pathColor: 0x1e293b,
+        rateMult: 2.55,
+        moundCount: 95,
+        moundBaseKg: 72,
+        unlockMoney: 50000,
+        storyTitle: 'Станция «Крио-Порт»: Разморозка реактора',
+        storySpeaker: 'Капитан Дока & Орлов',
+        storyKicker: 'Портовый терминал • Тариф ×2.55',
+        storyText:
+          '«На причале Крио-Порта засыпало пирсы, портовые краны, маяк и грузовые дороги! Расчисти терминал — здесь плотный крио-снег ценится высоко.»'
+      },
+      resort: {
+        id: 'resort',
+        name: 'Горнолыжный Курорт',
+        icon: '⛷️',
+        skyColor: 0x06b6d4,
+        fogColor: 0xa5f3fc,
+        groundColor: 0xf0f9ff,
+        pathColor: 0x0284c7,
+        rateMult: 3.4,
+        moundCount: 105,
+        moundBaseKg: 95,
+        unlockMoney: 100000,
+        storyTitle: 'Горнолыжный Курорт: Спасение трасс',
+        storySpeaker: 'Инструктор Альп & Орлов',
+        storyKicker: 'Альпийский курорт • Тариф ×3.40',
+        storyText:
+          '«Горные серпантины, шале и трассы подъёмников замело после бурана! Очисти дороги и склоны — на курорте действует максимальный тариф.»'
+      }
+    };
+
+    const PROLOGUE_FRAMES = [
+      {
+        badge: 'Реплика 1 из 4',
+        kicker: 'Стоит у Крио-Приёмника • Жестикулирует в сторону сугробов',
+        title: 'Аномалия «Хроно-Снег»',
+        speaker: 'Инженер Орлов',
+        icon: '🧑‍🔧',
+        cameraFocus: 'orlov_mounds',
+        paragraphs: [
+          '«Эй, боец! Слышишь этот гул? Ночью накрыло весь город аномалией <strong class="text-cyan-300">“Хроно-Снег”</strong> — сугробы выросли за минуты, а крио-энергия застыла прямо в снежных пластах.»'
+        ]
+      },
+      {
+        badge: 'Реплика 2 из 4',
+        kicker: 'Поворачивается к установке • Указывает на Крио-Приёмник',
+        title: 'Честная оплата за килограмм',
+        speaker: 'Инженер Орлов',
+        icon: '⚡',
+        cameraFocus: 'orlov_receiver',
+        paragraphs: [
+          '«Копай лопатой, наполняй ведро или контейнер и неси в <strong class="text-cyan-200">Крио-Приёмник</strong>. Счётчик мгновенно переведёт каждый килограмм в деньги на твой баланс!»'
+        ]
+      },
+      {
+        badge: 'Реплика 3 из 4',
+        kicker: 'Показывает на карту района • Двор, Особняк, Порт и Курорт',
+        title: 'Четыре локации и сюжет по пути',
+        speaker: 'Инженер Орлов',
+        icon: '🗺️',
+        cameraFocus: 'orlov_mounds',
+        paragraphs: [
+          '«Кроме <strong class="text-cyan-200">Двора «Северный»</strong>, в городе завалены <strong class="text-amber-300">Особняк миллиардера</strong>, <strong class="text-teal-300">Станция «Крио-Порт»</strong> и <strong class="text-sky-300">Горнолыжный Курорт</strong>. Везде свой сюжет и растущий тариф!»'
+        ]
+      },
+      {
+        badge: 'Реплика 4 из 4',
+        kicker: 'Смотрит на игрока • Поднимает руку с рацией',
+        title: 'Лопаты, вёдра и снегоуборочные машины',
+        speaker: 'Инженер Орлов',
+        icon: '🚜',
+        cameraFocus: 'orlov_hero',
+        paragraphs: [
+          '«В <strong class="text-cyan-200">Магазине (TAB / B)</strong> можно взять новые лопаты, вместительные вёдра и даже <strong class="text-emerald-300">снегоуборочные машины</strong>, которые сами собирают снег и привозят доход. Вперёд за работу!»'
+        ]
+      }
+    ];
+
+    const STORY_PHASES = [
+      {
+        id: 1,
+        locationId: 'courtyard',
+        title: 'Этап 1: Двор «Северный»',
+        goal: 'Сдайте 35 кг снега во дворе и накопите 190 ₸',
+        radio: 'Инженер Орлов: «Смена открыта! Расчисти двор «Северный» и дороги — сдай 35 кг снега и заработай 190 ₸.»',
+        bonus: 0,
+        check: (st) => st.totalDeliveredKg >= 35 && st.money >= 190
+      },
+      {
+        id: 2,
+        locationId: 'mansion',
+        title: 'Этап 2: Особняк миллиардера',
+        goal: 'Откройте Особняк миллиардера (10 000 ₸) и сдайте там 120 кг снега',
+        radio: 'Миллиардер Вектор: «Уберите снег у колонн, бассейна и въезда моего особняка! Сдайте здесь 120 кг.»',
+        bonus: 0,
+        check: (st) => (st.deliveredByLocation.mansion || 0) >= 120
+      },
+      {
+        id: 3,
+        locationId: 'port',
+        title: 'Этап 3: Станция «Крио-Порт»',
+        goal: 'Откройте «Крио-Порт» (50 000 ₸), возьмите машину или бак и сдайте 220 кг в порту',
+        radio: 'Капитан Дока: «В «Крио-Порту» завалило пирсы и краны! Задействуйте машину или мощный бак и сдайте 220 кг.»',
+        bonus: 0,
+        check: (st) =>
+          (st.deliveredByLocation.port || 0) >= 220 &&
+          (st.ownedMachines.length >= 1 || st.ownedBuckets.length >= 3)
+      },
+      {
+        id: 4,
+        locationId: 'resort',
+        title: 'Этап 4: Горнолыжный Курорт',
+        goal: 'Откройте «Горнолыжный Курорт» (100 000 ₸) и сдайте там 350 кг снега',
+        radio: 'Инструктор Альп: «Горные дороги и склоны курорта ждут расчистки! Откройте «Горнолыжный Курорт» и сдайте там 350 кг снега.»',
+        bonus: 0,
+        check: (st) => (st.deliveredByLocation.resort || 0) >= 350
+      }
+    ];
+
+    const SHOVELS = [
+      {
+        id: 'rusty',
+        name: 'Ржавая сапёрная лопата',
+        price: 0,
+        scoopKg: 4.5,
+        cooldown: 0.42,
+        reach: 3.8,
+        color: 0x78716c,
+        bladeColor: 0x57534e,
+        scale: 1.0,
+        desc: 'Стартовая лопата. Берёт немного снега, но выручит на первых сугробах.'
+      },
+      {
+        id: 'reinforced',
+        name: 'Усиленная снеговая лопата',
+        price: 180,
+        scoopKg: 11.0,
+        cooldown: 0.33,
+        reach: 4.3,
+        color: 0x0284c7,
+        bladeColor: 0xe0f2fe,
+        scale: 1.18,
+        desc: 'Широкий ковш и быстрый замах для уверенной уборки.'
+      },
+      {
+        id: 'heated_turbo',
+        name: 'Турбо-лопата с подогревом',
+        price: 540,
+        scoopKg: 22.0,
+        cooldown: 0.25,
+        reach: 4.8,
+        color: 0xf97316,
+        bladeColor: 0xfde047,
+        scale: 1.32,
+        desc: 'Тёплая кромка легко берёт плотные сугробы во дворце и порту.'
+      },
+      {
+        id: 'cryo_excavator',
+        name: 'Крио-экскаваторная лопата',
+        price: 1250,
+        scoopKg: 42.0,
+        cooldown: 0.19,
+        reach: 5.4,
+        color: 0x06b6d4,
+        bladeColor: 0x67e8f9,
+        scale: 1.46,
+        desc: 'Мощный резонансный ковш: сгребает целые пласты снега за взмах.'
+      },
+      {
+        id: 'titan_plow_blade',
+        name: 'Титан-отвал «Аврора»',
+        price: 2650,
+        scoopKg: 75.0,
+        cooldown: 0.15,
+        reach: 6.2,
+        color: 0xa855f7,
+        bladeColor: 0xf0abfc,
+        scale: 1.62,
+        desc: 'Топовый ручной отвал инженеров Крио-Порта для рекордной выработки.'
+      },
+      {
+        id: 'cobalt_spade',
+        name: 'Кобальтовая штык-лопата',
+        price: 4200,
+        scoopKg: 110.0,
+        cooldown: 0.14,
+        reach: 6.6,
+        color: 0x2563eb,
+        bladeColor: 0x93c5fd,
+        scale: 1.68,
+        desc: 'Прочный кобальтовый ковш для скоростной расчистки больших сугробов.'
+      },
+      {
+        id: 'solar_edge',
+        name: 'Солнечная кромка «Гелиос»',
+        price: 6500,
+        scoopKg: 155.0,
+        cooldown: 0.13,
+        reach: 7.0,
+        color: 0xeab308,
+        bladeColor: 0xfef08a,
+        scale: 1.74,
+        desc: 'Тёплый золотистый край мягко срезает даже смёрзшийся крио-снег.'
+      },
+      {
+        id: 'emerald_cutter',
+        name: 'Изумрудный снегорез',
+        price: 9800,
+        scoopKg: 215.0,
+        cooldown: 0.12,
+        reach: 7.4,
+        color: 0x059669,
+        bladeColor: 0x6ee7b7,
+        scale: 1.8,
+        desc: 'Широкий изумрудный отвал с отличным балансом и выносливостью.'
+      },
+      {
+        id: 'plasma_scoop',
+        name: 'Плазменный совко-бур',
+        price: 14500,
+        scoopKg: 295.0,
+        cooldown: 0.11,
+        reach: 7.8,
+        color: 0xe11d48,
+        bladeColor: 0xfda4af,
+        scale: 1.86,
+        desc: 'Импульсный край мгновенно поднимает плотные снежные пласты.'
+      },
+      {
+        id: 'glacier_claw',
+        name: 'Ледниковый коготь «Арктика»',
+        price: 21000,
+        scoopKg: 400.0,
+        cooldown: 0.1,
+        reach: 8.2,
+        color: 0x0891b2,
+        bladeColor: 0xa5f3fc,
+        scale: 1.92,
+        desc: 'Сверхширокий ледниковый захват для самых крупных снежных волн.'
+      },
+      {
+        id: 'chrono_blade',
+        name: 'Хроно-отвал «Маятник»',
+        price: 30000,
+        scoopKg: 540.0,
+        cooldown: 0.095,
+        reach: 8.6,
+        color: 0x7c3aed,
+        bladeColor: 0xc4b5fd,
+        scale: 1.98,
+        desc: 'Резонирует с волнами Хроно-Снега, собирая огромные объёмы за взмах.'
+      },
+      {
+        id: 'diamond_plow',
+        name: 'Алмазный скрепер «Кристалл»',
+        price: 42000,
+        scoopKg: 720.0,
+        cooldown: 0.09,
+        reach: 9.0,
+        color: 0x38bdf8,
+        bladeColor: 0xffffff,
+        scale: 2.04,
+        desc: 'Алмазное напыление режет любой сугроб без сопротивления.'
+      },
+      {
+        id: 'hyperion_shovel',
+        name: 'Гиперион-лопата «Космос»',
+        price: 58000,
+        scoopKg: 950.0,
+        cooldown: 0.085,
+        reach: 9.5,
+        color: 0x4f46e5,
+        bladeColor: 0xfde047,
+        scale: 2.1,
+        desc: 'Орбитальный сплав и широкий ковш для максимальной производительности.'
+      },
+      {
+        id: 'omega_cryo_blade',
+        name: 'Омега-отвал «Абсолют»',
+        price: 78000,
+        scoopKg: 1250.0,
+        cooldown: 0.08,
+        reach: 10.0,
+        color: 0xf43f5e,
+        bladeColor: 0xfef08a,
+        scale: 2.18,
+        desc: 'Легендарный финальный отвал для молниеносной расчистки любых карт.'
+      },
+      {
+        id: 'zenith_sovereign',
+        name: 'Зенит-повелитель бурь',
+        price: 105000,
+        scoopKg: 1650.0,
+        cooldown: 0.075,
+        reach: 10.5,
+        color: 0x10b981,
+        bladeColor: 0x34d399,
+        scale: 2.25,
+        desc: 'Абсолютная вершина снегоуборочного мастерства на всех локациях.'
+      }
+    ];
+
+    const BUCKETS = [
+      {
+        id: 'tin_bucket',
+        name: 'Старое оцинкованное ведро',
+        price: 0,
+        capacity: 20,
+        color: 0x94a3b8,
+        radius: 0.34,
+        height: 0.42,
+        desc: 'Лёгкое ведро на 20 кг снега для старта смены.'
+      },
+      {
+        id: 'builder_tub',
+        name: 'Строительный таз-контейнер',
+        price: 160,
+        capacity: 45,
+        color: 0xf97316,
+        radius: 0.44,
+        height: 0.48,
+        desc: 'Удобный таз-контейнер на 45 кг с высокими бортами.'
+      },
+      {
+        id: 'iceberg_barrel',
+        name: 'Термо-бочка «Айсберг»',
+        price: 480,
+        capacity: 95,
+        color: 0x0284c7,
+        radius: 0.52,
+        height: 0.68,
+        desc: 'Вместительная термо-бочка на 95 кг для долгих рейсов.'
+      },
+      {
+        id: 'pole_x_pack',
+        name: 'Крио-ранц «Полюс-X»',
+        price: 1120,
+        capacity: 180,
+        color: 0x8b5cf6,
+        radius: 0.6,
+        height: 0.82,
+        desc: 'Усиленный ранец на 180 кг с крио-стабилизацией.'
+      },
+      {
+        id: 'hyper_hopper',
+        name: 'Гипер-бункер «Мега-Куб»',
+        price: 2350,
+        capacity: 350,
+        color: 0x10b981,
+        radius: 0.68,
+        height: 0.94,
+        desc: 'Сверхъёмкий контейнер на 350 кг для крупных партий снега.'
+      },
+      {
+        id: 'scout_bag',
+        name: 'Походная сумка «Снегирь»',
+        price: 3800,
+        capacity: 550,
+        color: 0x3b82f6,
+        radius: 0.72,
+        height: 0.98,
+        desc: 'Вместительная зимняя сумка на 550 кг с усиленными лямками.'
+      },
+      {
+        id: 'courier_duffel',
+        name: 'Курьерский баул «Вьюга»',
+        price: 6200,
+        capacity: 850,
+        color: 0xec4899,
+        radius: 0.76,
+        height: 1.02,
+        desc: 'Плотный баул на 850 кг, не пропускающий холод и влагу.'
+      },
+      {
+        id: 'expedition_sack',
+        name: 'Экспедиционный мешок «Таёжный»',
+        price: 9500,
+        capacity: 1250,
+        color: 0x14b8a6,
+        radius: 0.8,
+        height: 1.06,
+        desc: 'Надёжная сумка-мешок на 1250 кг для дальних участков.'
+      },
+      {
+        id: 'thermal_tote',
+        name: 'Термо-сумка «Крио-Лайн»',
+        price: 14200,
+        capacity: 1800,
+        color: 0xf59e0b,
+        radius: 0.84,
+        height: 1.1,
+        desc: 'Удерживает мороз внутри сумки на 1800 кг без таяния.'
+      },
+      {
+        id: 'atlas_pack',
+        name: 'Рюкзак-сумка «Атлант»',
+        price: 20500,
+        capacity: 2500,
+        color: 0x6366f1,
+        radius: 0.88,
+        height: 1.14,
+        desc: 'Мощная сумка-рюкзак на 2500 кг с разгрузкой спины.'
+      },
+      {
+        id: 'nordic_haulbag',
+        name: 'Грузовая сумка «Норд-Про»',
+        price: 29000,
+        capacity: 3500,
+        color: 0x06b6d4,
+        radius: 0.92,
+        height: 1.18,
+        desc: 'Профессиональная сумка на 3500 кг для высоких тарифов.'
+      },
+      {
+        id: 'titan_satchel',
+        name: 'Титан-сумка «Беркут»',
+        price: 41000,
+        capacity: 4800,
+        color: 0xa855f7,
+        radius: 0.96,
+        height: 1.22,
+        desc: 'Армированная сумка на 4800 кг с крио-уплотнителем.'
+      },
+      {
+        id: 'storm_duffel_xl',
+        name: 'Штормовой баул «Буран-XL»',
+        price: 57000,
+        capacity: 6500,
+        color: 0xf43f5e,
+        radius: 1.0,
+        height: 1.26,
+        desc: 'Гигантский штормовой баул на 6500 кг для целых сугробов.'
+      },
+      {
+        id: 'void_cryo_bag',
+        name: 'Крио-сумка «Глубина»',
+        price: 78000,
+        capacity: 8800,
+        color: 0x0284c7,
+        radius: 1.04,
+        height: 1.3,
+        desc: 'Сверхъёмкая крио-сумка на 8800 кг с магнитным замком.'
+      },
+      {
+        id: 'sovereign_mega_bag',
+        name: 'Королевский баул «Империя»',
+        price: 105000,
+        capacity: 12000,
+        color: 0xeab308,
+        radius: 1.08,
+        height: 1.35,
+        desc: 'Максимальная сумка на 12000 кг для рекордных сдач снега.'
+      }
+    ];
+
+    const MACHINES = [
+      {
+        id: 'mini_sweeper',
+        name: 'Мини-снегоуборщик «Шмель»',
+        price: 690,
+        harvestKgPerSec: 4.5,
+        color: 0xfbbf24,
+        cabinColor: 0x1e293b,
+        scale: 0.95,
+        desc: 'Компактная машина: сама ездит по дорогам и участку, собирает снег и приносит оплату.'
+      },
+      {
+        id: 'bizon_tractor',
+        name: 'Снегоуборочный трактор «Бизон»',
+        price: 1850,
+        harvestKgPerSec: 11.5,
+        color: 0xf97316,
+        cabinColor: 0x0f172a,
+        scale: 1.18,
+        desc: 'Тяжёлый трактор с фронтальным шнеком для быстрой расчистки больших сугробов.'
+      },
+      {
+        id: 'cryo_harvester',
+        name: 'Крио-комбайн «Тайфун-9000»',
+        price: 4100,
+        harvestKgPerSec: 25.0,
+        color: 0x06b6d4,
+        cabinColor: 0x1e1b4b,
+        scale: 1.38,
+        desc: 'Флагманская снегоуборочная машина с крио-турбиной для мощного автосбора.'
+      }
+    ];
+
+    const UPGRADES = [
+      {
+        id: 'price_amp',
+        name: 'Усилитель цены снега',
+        basePrice: 195,
+        priceMult: 1.72,
+        maxLevel: 8,
+        bonusPerLevel: 2.6,
+        unitLabel: '+2.6 ₸/кг',
+        desc: 'Повышает базовую оплату за каждый сданный килограмм снега.'
+      },
+      {
+        id: 'exoboots',
+        name: 'Ускорение ног',
+        basePrice: 155,
+        priceMult: 1.65,
+        maxLevel: 6,
+        bonusPerLevel: 1.45,
+        unitLabel: '+1.45 м/с',
+        desc: 'Увеличивает скорость бега по всем большим локациям.'
+      },
+      {
+        id: 'cryo_magnet',
+        name: 'Магнит-снегосос',
+        basePrice: 255,
+        priceMult: 1.75,
+        maxLevel: 5,
+        bonusPerLevel: 1.05,
+        unitLabel: '+1.05 м захвата',
+        desc: 'Увеличивает радиус захвата лопаты при сборе сугробов.'
+      }
+    ];
+
+    // --- СОСТОЯНИЕ ИГРЫ И СОХРАНЕНИЕ В LOCALSTORAGE ---
+    const state = {
+      started: true,
+      currentLocation: 'courtyard',
+      unlockedLocations: ['courtyard', 'mansion', 'port', 'resort'],
+      deliveredByLocation: {
+        courtyard: 450,
+        mansion: 350,
+        port: 400,
+        resort: 500
+      },
+      prologueStep: 0,
+      currentPhaseIndex: 4,
+      radioLogs: [
+        {
+          time: '00:00:01',
+          text: 'Активирован прокачанный аккаунт: все локации, лопаты, сумки, машины и улучшения открыты. Стартовый баланс: 0 ₸.'
+        }
+      ],
+      shopOpen: false,
+      loreOpen: false,
+      soundEnabled: true,
+      money: 0,
+      snowInBucket: 0,
+      wave: 3,
+      totalDeliveredKg: 1700,
+      initialWaveSnowKg: 1,
+      currentWaveRemainingKg: 0,
+      ownedShovels: SHOVELS.map(s => s.id),
+      equippedShovel: 'zenith_sovereign',
+      ownedBuckets: BUCKETS.map(b => b.id),
+      equippedBucket: 'sovereign_mega_bag',
+      ownedMachines: MACHINES.map(m => m.id),
+      upgradeLevels: {
+        price_amp: 8,
+        exoboots: 6,
+        cryo_magnet: 5
+      },
+      digCooldownTimer: 0,
+      digAnimTimer: 0,
+      machineTickTimer: 0,
+      footstepTimer: 0,
+      respawnTimer: 0,
+      saveTimer: 0,
+      toastTimer: 0,
+      cameraYaw: 0.65,
+      cameraPitch: 0.56,
+      cameraDistance: 14.5,
+      isDraggingCamera: false,
+      lastPointerX: 0,
+      lastPointerY: 0,
+      pointerDownPos: { x: 0, y: 0 }
+    };
+
+    function saveProgressToStorage() {
+      try {
+        const payload = {
+          started: state.started,
+          currentLocation: LOCATIONS[state.currentLocation] ? state.currentLocation : 'courtyard',
+          unlockedLocations: Array.from(new Set(state.unlockedLocations)),
+          deliveredByLocation: { ...state.deliveredByLocation },
+          currentPhaseIndex: state.currentPhaseIndex,
+          radioLogs: state.radioLogs.slice(0, 24),
+          soundEnabled: state.soundEnabled,
+          money: state.money,
+          snowInBucket: state.snowInBucket,
+          wave: state.wave,
+          totalDeliveredKg: state.totalDeliveredKg,
+          ownedShovels: Array.from(new Set(state.ownedShovels)),
+          equippedShovel: state.equippedShovel,
+          ownedBuckets: Array.from(new Set(state.ownedBuckets)),
+          equippedBucket: state.equippedBucket,
+          ownedMachines: Array.from(new Set(state.ownedMachines)),
+          upgradeLevels: { ...state.upgradeLevels }
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch (err) {
+        console.warn('Не удалось сохранить прогресс:', err);
+      }
+    }
+
+    function loadProgressFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        if (!data || typeof data !== 'object') return false;
+
+        // В начале игра всегда запускается сразу без сюжетного пролога
+        state.started = true;
+        if (typeof data.currentLocation === 'string' && LOCATIONS[data.currentLocation]) {
+          state.currentLocation = data.currentLocation;
+        }
+        if (Array.isArray(data.unlockedLocations) && data.unlockedLocations.length > 0) {
+          state.unlockedLocations = data.unlockedLocations.filter(id => Boolean(LOCATIONS[id]));
+          if (!state.unlockedLocations.includes('courtyard')) state.unlockedLocations.unshift('courtyard');
+        }
+        if (data.deliveredByLocation && typeof data.deliveredByLocation === 'object') {
+          state.deliveredByLocation = {
+            courtyard: Number(data.deliveredByLocation.courtyard) || 0,
+            mansion: Number(data.deliveredByLocation.mansion) || 0,
+            port: Number(data.deliveredByLocation.port) || 0,
+            resort: Number(data.deliveredByLocation.resort) || 0
+          };
+        }
+        if (typeof data.currentPhaseIndex === 'number') {
+          state.currentPhaseIndex = Math.max(0, Math.min(STORY_PHASES.length, Math.floor(data.currentPhaseIndex)));
+        }
+        if (Array.isArray(data.radioLogs)) {
+          state.radioLogs = data.radioLogs.slice(0, 24);
+        }
+        if (typeof data.soundEnabled === 'boolean') {
+          state.soundEnabled = data.soundEnabled;
+        }
+        if (typeof data.money === 'number' && Number.isFinite(data.money)) {
+          state.money = Math.max(0, Number(data.money.toFixed(2)));
+        }
+        if (typeof data.snowInBucket === 'number' && Number.isFinite(data.snowInBucket)) {
+          state.snowInBucket = Math.max(0, Number(data.snowInBucket.toFixed(2)));
+        }
+        if (typeof data.wave === 'number' && Number.isFinite(data.wave)) {
+          state.wave = Math.max(1, Math.floor(data.wave));
+        }
+        if (typeof data.totalDeliveredKg === 'number' && Number.isFinite(data.totalDeliveredKg)) {
+          state.totalDeliveredKg = Math.max(0, Number(data.totalDeliveredKg.toFixed(2)));
+        }
+        if (Array.isArray(data.ownedShovels) && data.ownedShovels.length > 0) {
+          state.ownedShovels = data.ownedShovels.filter(id => SHOVELS.some(s => s.id === id));
+          if (!state.ownedShovels.includes('rusty')) state.ownedShovels.unshift('rusty');
+        }
+        if (typeof data.equippedShovel === 'string' && state.ownedShovels.includes(data.equippedShovel)) {
+          state.equippedShovel = data.equippedShovel;
+        }
+        if (Array.isArray(data.ownedBuckets) && data.ownedBuckets.length > 0) {
+          state.ownedBuckets = data.ownedBuckets.filter(id => BUCKETS.some(b => b.id === id));
+          if (!state.ownedBuckets.includes('tin_bucket')) state.ownedBuckets.unshift('tin_bucket');
+        }
+        if (typeof data.equippedBucket === 'string' && state.ownedBuckets.includes(data.equippedBucket)) {
+          state.equippedBucket = data.equippedBucket;
+        }
+        if (Array.isArray(data.ownedMachines)) {
+          state.ownedMachines = data.ownedMachines.filter(id => MACHINES.some(m => m.id === id));
+        }
+        if (data.upgradeLevels && typeof data.upgradeLevels === 'object') {
+          state.upgradeLevels = {
+            price_amp: Math.max(0, Math.floor(Number(data.upgradeLevels.price_amp) || 0)),
+            exoboots: Math.max(0, Math.floor(Number(data.upgradeLevels.exoboots) || 0)),
+            cryo_magnet: Math.max(0, Math.floor(Number(data.upgradeLevels.cryo_magnet) || 0))
+          };
+        }
+
+        const bucketCap = getCurrentBucket().capacity;
+        state.snowInBucket = Math.min(state.snowInBucket, bucketCap);
+        return true;
+      } catch (err) {
+        console.warn('Ошибка чтения сохранения:', err);
+        return false;
+      }
+    }
+
+    function resetAllProgress() {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (err) {}
+
+      state.started = true;
+      state.currentLocation = 'courtyard';
+      state.unlockedLocations = ['courtyard'];
+      state.deliveredByLocation = { courtyard: 0, mansion: 0, port: 0, resort: 0 };
+      state.prologueStep = 0;
+      state.currentPhaseIndex = 0;
+      state.radioLogs = [
+        {
+          time: '00:00:01',
+          text: 'Прогресс полностью сброшен до нуля (базовый инвентарь, 0 ₸).'
+        }
+      ];
+      state.shopOpen = false;
+      state.loreOpen = false;
+      state.money = 0;
+      state.snowInBucket = 0;
+      state.wave = 1;
+      state.totalDeliveredKg = 0;
+      state.ownedShovels = ['rusty'];
+      state.equippedShovel = 'rusty';
+      state.ownedBuckets = ['tin_bucket'];
+      state.equippedBucket = 'tin_bucket';
+      state.ownedMachines = [];
+      state.upgradeLevels = { price_amp: 0, exoboots: 0, cryo_magnet: 0 };
+      keys.clear();
+      state.isDraggingCamera = false;
+
+      ui.shopModal.classList.add('hidden');
+      ui.loreModal.classList.add('hidden');
+      ui.storyModal.classList.add('hidden');
+      ui.hudTop.classList.remove('hidden');
+      ui.hudBottom.classList.remove('hidden');
+
+      playerGroup.position.set(0, 0, 7);
+      buildEnvironment();
+      populateWaveMounds(state.wave);
+      rebuildMachineEntities();
+      applyEquipmentVisuals();
+      updateLocationButtonsUI();
+      updateHUD();
+      saveProgressToStorage();
+      SoundFX.playStoryBlip();
+      showToast('Прогресс обнулён. Баланс: 0 ₸.', 3.2);
+    }
+
+    // --- WEB AUDIO API ЗВУКОВОЙ ДВИЖОК ---
+    const SoundFX = {
+      ctx: null,
+      ensureContext() {
+        if (!state.soundEnabled) return null;
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            this.ctx = new AudioCtx();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        return this.ctx;
+      },
+
+      // Шаги по свежему снегу
+      playFootstep() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const duration = 0.075;
+          const bufferSize = Math.floor(ctx.sampleRate * duration);
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+          }
+          const noise = ctx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(950 + Math.random() * 350, now);
+
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.002, now + duration);
+
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          noise.start(now);
+        } catch (e) {}
+      },
+
+      // Короткий радио-блип для сюжетных кадров и сообщений
+      playStoryBlip() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(740, now);
+          osc.frequency.exponentialRampToValueAtTime(990, now + 0.06);
+
+          gain.gain.setValueAtTime(0.075, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.085);
+        } catch (e) {}
+      },
+
+      // Хруст и копание снега (фильтрованный шум + мягкий удар)
+      playDig() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const duration = 0.14;
+          const bufferSize = Math.floor(ctx.sampleRate * duration);
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+          }
+
+          const noise = ctx.createBufferSource();
+          noise.buffer = buffer;
+
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1400 + Math.random() * 600, now);
+          filter.Q.setValueAtTime(1.4, now);
+
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.24, now);
+          gain.gain.exponentialRampToValueAtTime(0.005, now + duration);
+
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          noise.start(now);
+        } catch (e) {}
+      },
+
+      // Звук перекачки снега в крио-приёмник и звон монет
+      playTransferTick() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520 + Math.random() * 140, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.07);
+
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.002, now + 0.08);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.085);
+        } catch (e) {}
+      },
+
+      playCoin() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const notes = [987.77, 1318.51]; // B5 -> E6
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            const start = now + idx * 0.065;
+            osc.frequency.setValueAtTime(freq, start);
+            gain.gain.setValueAtTime(0.14, start);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(start);
+            osc.stop(start + 0.25);
+          });
+        } catch (e) {}
+      },
+
+      playBuy() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const chord = [523.25, 659.25, 783.99, 1046.5];
+          chord.forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            const t = now + i * 0.045;
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.11, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.3);
+          });
+        } catch (e) {}
+      },
+
+      playWaveFanfare() {
+        const ctx = this.ensureContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime;
+          const seq = [440, 554.37, 659.25, 880];
+          seq.forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            const t = now + i * 0.08;
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.13, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.36);
+          });
+        } catch (e) {}
+      }
+    };
+
+    // --- ВСПОМОГАТЕЛЬНЫЕ РАСЧЁТЫ ЭКОНОМИКИ ---
+    function getCurrentShovel() {
+      return SHOVELS.find(s => s.id === state.equippedShovel) || SHOVELS[0];
+    }
+    function getCurrentBucket() {
+      return BUCKETS.find(b => b.id === state.equippedBucket) || BUCKETS[0];
+    }
+    function getCurrentLocationConfig() {
+      return LOCATIONS[state.currentLocation] || LOCATIONS.courtyard;
+    }
+
+    function getPricePerKg() {
+      const loc = getCurrentLocationConfig();
+      const ampBonus = state.upgradeLevels.price_amp * UPGRADES[0].bonusPerLevel;
+      const waveBonus = (state.wave - 1) * 0.75;
+      return Number(((CONFIG.baseRatePerKg + ampBonus + waveBonus) * loc.rateMult).toFixed(1));
+    }
+
+    function getMoveSpeed() {
+      const speedBonus = state.upgradeLevels.exoboots * UPGRADES[1].bonusPerLevel;
+      return 7.6 + speedBonus;
+    }
+
+    function getMagnetBonus() {
+      return state.upgradeLevels.cryo_magnet * UPGRADES[2].bonusPerLevel;
+    }
+
+    function getUpgradeCost(upg) {
+      const lvl = state.upgradeLevels[upg.id] || 0;
+      return Math.round(upg.basePrice * Math.pow(upg.priceMult, lvl));
+    }
+
+    function formatMoney(val) {
+      const rounded = Math.floor(val * 10) / 10;
+      return (Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)) + ' ₸';
+    }
+
+    // --- THREE.JS СЦЕНА И ОБЪЕКТЫ ---
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x93c5e8);
+    scene.fog = new THREE.FogExp2(0x9fd0ee, 0.0045);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.2, 180);
+
+    // Улучшенное трёхточечное/полусферическое освещение с мягкими тенями
+    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x334155, 1.15);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.5);
+    dirLight.position.set(22, 34, 18);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 4;
+    dirLight.shadow.camera.far = 95;
+    const dShadow = 38;
+    dirLight.shadow.camera.left = -dShadow;
+    dirLight.shadow.camera.right = dShadow;
+    dirLight.shadow.camera.top = dShadow;
+    dirLight.shadow.camera.bottom = -dShadow;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.55);
+    rimLight.position.set(-20, 14, -22);
+    scene.add(rimLight);
+
+    // Подсветка крио-приёмника
+    const receiverLight = new THREE.PointLight(0x22d3ee, 2.8, 18);
+    receiverLight.position.set(CONFIG.receiverPos.x, 3.2, CONFIG.receiverPos.z);
+    scene.add(receiverLight);
+
+    // Массивы динамических сущностей
+    const snowMounds = [];
+    const snowParticles = [];
+    const obstacles = []; // { x, z, radius } для коллизий
+    const envGroup = new THREE.Group();
+    const machineEntities = [];
+    const pedestrians = []; // Живые 3D-прохожие на локациях
+    const skiers = []; // Лыжники, катающиеся на лыжах на Горнолыжном Курорте
+    const roadTraffic = []; // Дорожные машины на трассах/улицах локаций
+    scene.add(envGroup);
+
+    let groundMesh;
+    let pathMesh;
+
+    // --- ПОСТРОЕНИЕ 3D-МИРА И ПЕРЕКЛЮЧЕНИЕ ЛОКАЦИЙ ---
+    function clearEnvironmentObjects() {
+      while (envGroup.children.length > 0) {
+        envGroup.remove(envGroup.children[0]);
+      }
+      obstacles.length = 0;
+      roadTraffic.length = 0;
+    }
+
+    function addRoadStrip(x, z, width, length, rotY = 0, roadColor = 0x1e293b, stripeColor = 0xf8fafc) {
+      const roadGroup = new THREE.Group();
+      roadGroup.position.set(x, 0.03, z);
+      roadGroup.rotation.y = rotY;
+
+      const asphalt = new THREE.Mesh(
+        new THREE.BoxGeometry(width, 0.04, length),
+        new THREE.MeshStandardMaterial({ color: roadColor, roughness: 0.78, metalness: 0.08 })
+      );
+      asphalt.receiveShadow = true;
+      roadGroup.add(asphalt);
+
+      const stripeCount = Math.max(2, Math.floor(length / 5.5));
+      const stripeMat = new THREE.MeshStandardMaterial({
+        color: stripeColor,
+        emissive: stripeColor === 0xfbbf24 ? 0xd97706 : 0x000000,
+        emissiveIntensity: stripeColor === 0xfbbf24 ? 0.25 : 0,
+        roughness: 0.45
+      });
+      for (let i = 0; i < stripeCount; i++) {
+        const offset = -length * 0.42 + (i / Math.max(1, stripeCount - 1)) * (length * 0.84);
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 2.2), stripeMat);
+        dash.position.set(0, 0.01, offset);
+        dash.receiveShadow = true;
+        roadGroup.add(dash);
+      }
+
+      envGroup.add(roadGroup);
+    }
+
+    function addTrafficCar(x, z, yaw, speed, bodyColor, roofColor, axis = 'x', span = 38) {
+      const car = new THREE.Group();
+      car.position.set(x, 0, z);
+      car.rotation.y = yaw;
+
+      const chassis = new THREE.Mesh(
+        new THREE.BoxGeometry(1.75, 0.72, 3.6),
+        new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.32, metalness: 0.45 })
+      );
+      chassis.position.y = 0.62;
+      chassis.castShadow = true;
+      car.add(chassis);
+
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(1.48, 0.58, 1.85),
+        new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.22, metalness: 0.6 })
+      );
+      cabin.position.set(0, 1.24, -0.18);
+      cabin.castShadow = true;
+      car.add(cabin);
+
+      const headLightMat = new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfef08a,
+        emissiveIntensity: 1.5
+      });
+      for (const lx of [-0.58, 0.58]) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.08), headLightMat);
+        hl.position.set(lx, 0.64, 1.82);
+        car.add(hl);
+      }
+
+      const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 12);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+      for (const [wx, wz] of [[-0.86, 1.15], [0.86, 1.15], [-0.86, -1.15], [0.86, -1.15]]) {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(wx, 0.36, wz);
+        w.castShadow = true;
+        car.add(w);
+      }
+
+      envGroup.add(car);
+      roadTraffic.push({
+        mesh: car,
+        originX: x,
+        originZ: z,
+        axis,
+        span,
+        speed,
+        dir: 1
+      });
+    }
+
+    function updateTraffic(dt) {
+      for (const item of roadTraffic) {
+        const step = item.speed * item.dir * dt;
+        let desiredYaw = item.mesh.rotation.y;
+
+        if (item.axis === 'x') {
+          item.mesh.position.x += step;
+          desiredYaw = item.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+          if (Math.abs(item.mesh.position.x - item.originX) > item.span) {
+            item.dir *= -1;
+            item.mesh.position.x = item.originX + Math.sign(item.mesh.position.x - item.originX) * item.span;
+          }
+        } else {
+          item.mesh.position.z += step;
+          desiredYaw = item.dir > 0 ? 0 : Math.PI;
+          if (Math.abs(item.mesh.position.z - item.originZ) > item.span) {
+            item.dir *= -1;
+            item.mesh.position.z = item.originZ + Math.sign(item.mesh.position.z - item.originZ) * item.span;
+          }
+        }
+
+        let diff = desiredYaw - item.mesh.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        item.mesh.rotation.y += diff * Math.min(1, dt * 10);
+      }
+    }
+
+    function buildEnvironment() {
+      clearEnvironmentObjects();
+      const loc = getCurrentLocationConfig();
+
+      scene.background = new THREE.Color(loc.skyColor);
+      scene.fog = new THREE.FogExp2(loc.fogColor, 0.0024);
+
+      // Основное большое заснеженное поле локации
+      const groundGeo = new THREE.CircleGeometry(CONFIG.arenaRadius + 24, 72);
+      const groundMat = new THREE.MeshStandardMaterial({
+        color: loc.groundColor,
+        roughness: 0.85,
+        metalness: 0.04
+      });
+      groundMesh = new THREE.Mesh(groundGeo, groundMat);
+      groundMesh.rotation.x = -Math.PI / 2;
+      groundMesh.receiveShadow = true;
+      envGroup.add(groundMesh);
+
+      // Внешняя рамка / бордюр большой карты
+      const ringGeo = new THREE.RingGeometry(CONFIG.arenaRadius + 0.6, CONFIG.arenaRadius + 26, 72);
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.95
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.02;
+      ring.receiveShadow = true;
+      envGroup.add(ring);
+
+      // Основные дороги через большую локацию
+      addRoadStrip(0, 14, 6.0, 116, Math.PI / 2, loc.pathColor, loc.id === 'mansion' ? 0xfbbf24 : 0xf8fafc);
+      addRoadStrip(-18, 0, 5.6, 116, 0, loc.pathColor, loc.id === 'mansion' ? 0xfbbf24 : 0xe2e8f0);
+      addRoadStrip(18, 0, 5.2, 116, 0, loc.pathColor, loc.id === 'mansion' ? 0xfbbf24 : 0xe2e8f0);
+      // Дорожка от центра к Крио-Приёмнику
+      const pathCurve = new THREE.LineCurve3(
+        new THREE.Vector3(0, 0.04, 6),
+        new THREE.Vector3(CONFIG.receiverPos.x, 0.04, CONFIG.receiverPos.z)
+      );
+      const pathGeo = new THREE.TubeGeometry(pathCurve, 12, 1.45, 8, false);
+      pathGeo.scale(1, 0.02, 1);
+      const pathMat = new THREE.MeshStandardMaterial({
+        color: loc.id === 'mansion' ? 0xf59e0b : 0x38bdf8,
+        roughness: 0.65
+      });
+      pathMesh = new THREE.Mesh(pathGeo, pathMat);
+      pathMesh.receiveShadow = true;
+      envGroup.add(pathMesh);
+
+      if (loc.id === 'mansion') {
+        // ОСОБНЯК МИЛЛИАРДЕРА: полноценный дворец с парадной лестницей, куполом, крыльями, колоннами и бассейном
+        const mansionGroup = new THREE.Group();
+        mansionGroup.position.set(19, 0, -24);
+        mansionGroup.rotation.y = -0.52;
+
+        const terrace = new THREE.Mesh(
+          new THREE.BoxGeometry(22, 0.65, 16),
+          new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.3, metalness: 0.2 })
+        );
+        terrace.position.y = 0.325;
+        terrace.receiveShadow = true;
+        mansionGroup.add(terrace);
+
+        // Парадные ступени перед дворцом
+        for (let s = 0; s < 3; s++) {
+          const step = new THREE.Mesh(
+            new THREE.BoxGeometry(8.5 - s * 0.9, 0.22, 1.1),
+            new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.35 })
+          );
+          step.position.set(0, 0.11 + s * 0.22, 8.6 - s * 0.7);
+          step.receiveShadow = true;
+          mansionGroup.add(step);
+        }
+
+        const centralHall = new THREE.Mesh(
+          new THREE.BoxGeometry(11.5, 8.4, 10.5),
+          new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.38 })
+        );
+        centralHall.position.y = 4.55;
+        centralHall.castShadow = true;
+        centralHall.receiveShadow = true;
+        mansionGroup.add(centralHall);
+
+        // Левое и правое крыло дворца
+        for (const side of [-1, 1]) {
+          const wing = new THREE.Mesh(
+            new THREE.BoxGeometry(5.6, 6.2, 8.6),
+            new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.42 })
+          );
+          wing.position.set(side * 8.2, 3.45, -0.5);
+          wing.castShadow = true;
+          mansionGroup.add(wing);
+
+          const wingRoof = new THREE.Mesh(
+            new THREE.ConeGeometry(4.6, 2.2, 4),
+            new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.65, roughness: 0.25 })
+          );
+          wingRoof.position.set(side * 8.2, 7.65, -0.5);
+          wingRoof.rotation.y = Math.PI / 4;
+          wingRoof.castShadow = true;
+          mansionGroup.add(wingRoof);
+        }
+
+        // Золотой купол над главным входом
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(3.3, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.82, roughness: 0.18 })
+        );
+        dome.position.set(0, 8.75, 0.5);
+        dome.castShadow = true;
+        mansionGroup.add(dome);
+
+        const spire = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.22, 2.2, 10),
+          new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.9, roughness: 0.15 })
+        );
+        spire.position.set(0, 12.6, 0.5);
+        mansionGroup.add(spire);
+
+        // Ряд мраморных колонн по фасаду
+        for (const cx of [-4.5, -2.2, 2.2, 4.5]) {
+          const col = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.36, 0.42, 7.8, 16),
+            new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 })
+          );
+          col.position.set(cx, 4.25, 5.75);
+          col.castShadow = true;
+          mansionGroup.add(col);
+        }
+
+        const winMat = new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 1.05
+        });
+        for (const wx of [-3.2, 0, 3.2]) {
+          const win = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.5, 0.24), winMat);
+          win.position.set(wx, 4.6, 5.28);
+          mansionGroup.add(win);
+        }
+
+        envGroup.add(mansionGroup);
+        obstacles.push({ x: 19, z: -24, radius: 9.2 });
+
+        // Бирюзовый бассейн у особняка
+        const poolGroup = new THREE.Group();
+        poolGroup.position.set(8.5, 0, -10.5);
+        const rim = new THREE.Mesh(
+          new THREE.BoxGeometry(7.6, 0.45, 5.2),
+          new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.3 })
+        );
+        rim.position.y = 0.225;
+        rim.receiveShadow = true;
+        poolGroup.add(rim);
+
+        const water = new THREE.Mesh(
+          new THREE.BoxGeometry(6.6, 0.38, 4.2),
+          new THREE.MeshStandardMaterial({
+            color: 0x06b6d4,
+            emissive: 0x0284c7,
+            emissiveIntensity: 0.45,
+            roughness: 0.12
+          })
+        );
+        water.position.y = 0.28;
+        poolGroup.add(water);
+        envGroup.add(poolGroup);
+        obstacles.push({ x: 8.5, z: -10.5, radius: 3.8 });
+
+        // Машины на дороге у особняка
+        addTrafficCar(-28, 12, Math.PI / 2, 7.2, 0xeab308, 0x1e1b4b, 'x', 22);
+        addTrafficCar(24, 13.6, -Math.PI / 2, 6.4, 0xef4444, 0xfef3c7, 'x', 22);
+      } else if (loc.id === 'port') {
+        // Станция «Крио-Порт»: морские контейнеры, краны, маяк и причальные башни
+        const containerColors = [0x0284c7, 0xe11d48, 0xd97706, 0x0d9488];
+        const portContainers = [
+          { x: 20, z: -22, rotY: -0.35, col: containerColors[0] },
+          { x: 29, z: -15, rotY: 0.2, col: containerColors[1] },
+          { x: 28, z: 22, rotY: -1.7, col: containerColors[2] },
+          { x: -30, z: 23, rotY: 1.85, col: containerColors[3] }
+        ];
+        portContainers.forEach(pc => {
+          const box = new THREE.Mesh(
+            new THREE.BoxGeometry(9.6, 4.0, 4.2),
+            new THREE.MeshStandardMaterial({ color: pc.col, metalness: 0.35, roughness: 0.45 })
+          );
+          box.position.set(pc.x, 2.0, pc.z);
+          box.rotation.y = pc.rotY;
+          box.castShadow = true;
+          box.receiveShadow = true;
+          envGroup.add(box);
+          obstacles.push({ x: pc.x, z: pc.z, radius: 4.1 });
+        });
+
+        const craneGroup = new THREE.Group();
+        craneGroup.position.set(14, 0, -28);
+        const craneMast = new THREE.Mesh(
+          new THREE.BoxGeometry(1.7, 13.0, 1.7),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.5, roughness: 0.35 })
+        );
+        craneMast.position.y = 6.5;
+        craneMast.castShadow = true;
+        craneGroup.add(craneMast);
+
+        const craneArm = new THREE.Mesh(
+          new THREE.BoxGeometry(12.5, 0.85, 0.95),
+          new THREE.MeshStandardMaterial({ color: 0xea580c, metalness: 0.5, roughness: 0.35 })
+        );
+        craneArm.position.set(-3.0, 12.6, 0);
+        craneArm.castShadow = true;
+        craneGroup.add(craneArm);
+        envGroup.add(craneGroup);
+        obstacles.push({ x: 14, z: -28, radius: 1.7 });
+
+        const towerBase = new THREE.Mesh(
+          new THREE.BoxGeometry(4.6, 9.5, 4.6),
+          new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 })
+        );
+        towerBase.position.set(-28, 4.75, -24);
+        towerBase.castShadow = true;
+        envGroup.add(towerBase);
+
+        const cabin = new THREE.Mesh(
+          new THREE.BoxGeometry(6.2, 2.4, 5.6),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65 })
+        );
+        cabin.position.set(-28, 10.5, -24);
+        envGroup.add(cabin);
+        obstacles.push({ x: -28, z: -24, radius: 3.5 });
+
+        addTrafficCar(-26, 12, Math.PI / 2, 6.8, 0x0284c7, 0xe0f2fe, 'x', 22);
+        addTrafficCar(22, 13.6, -Math.PI / 2, 5.8, 0xf59e0b, 0x1e293b, 'x', 22);
+      } else if (loc.id === 'resort') {
+        // Горнолыжный Курорт: шале, подъёмник и снежные склоны
+        const chalet = new THREE.Group();
+        chalet.position.set(20, 0, -24);
+        chalet.rotation.y = -0.5;
+
+        const baseBox = new THREE.Mesh(
+          new THREE.BoxGeometry(13.5, 6.4, 10.0),
+          new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.72 })
+        );
+        baseBox.position.y = 3.2;
+        baseBox.castShadow = true;
+        chalet.add(baseBox);
+
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(10.2, 4.2, 4),
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 })
+        );
+        roof.position.y = 8.4;
+        roof.rotation.y = Math.PI / 4;
+        roof.castShadow = true;
+        chalet.add(roof);
+
+        envGroup.add(chalet);
+        obstacles.push({ x: 20, z: -24, radius: 6.8 });
+
+        for (const [px, pz] of [[-28, -22], [-10, -30], [8, -31]]) {
+          const pylon = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.28, 0.42, 8.6, 8),
+            new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.5, roughness: 0.35 })
+          );
+          pylon.position.set(px, 4.3, pz);
+          pylon.castShadow = true;
+          envGroup.add(pylon);
+          obstacles.push({ x: px, z: pz, radius: 0.75 });
+        }
+
+        const cableCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-28, 8.2, -22),
+          new THREE.Vector3(-10, 8.0, -30),
+          new THREE.Vector3(8, 8.2, -31)
+        ]);
+        const cableGeo = new THREE.TubeGeometry(cableCurve, 20, 0.07, 6, false);
+        const cableMesh = new THREE.Mesh(
+          cableGeo,
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.25 })
+        );
+        envGroup.add(cableMesh);
+
+        addTrafficCar(-24, 12, Math.PI / 2, 7.6, 0x06b6d4, 0xf8fafc, 'x', 22);
+        addTrafficCar(24, 13.6, -Math.PI / 2, 6.2, 0xec4899, 0x1e293b, 'x', 22);
+      } else {
+        // Двор «Северный»: уютные домики квартала, скамейки и городские машины на дороге
+        const houseConfigs = [
+          { x: -31, z: -28, w: 9.5, h: 5.8, d: 8.2, wall: 0xf1f5f9, roof: 0x1e3a8a, rotY: 0.45 },
+          { x: 30, z: -26, w: 10.2, h: 6.4, d: 8.8, wall: 0xfef3c7, roof: 0x991b1b, rotY: -0.5 },
+          { x: 34, z: 22, w: 9.0, h: 5.4, d: 8.0, wall: 0xe0f2fe, roof: 0x0f766e, rotY: -2.2 },
+          { x: -32, z: 24, w: 9.8, h: 6.0, d: 8.5, wall: 0xf3e8ff, roof: 0x4338ca, rotY: 2.35 }
+        ];
+
+        houseConfigs.forEach(hc => {
+          const house = new THREE.Group();
+          house.position.set(hc.x, 0, hc.z);
+          house.rotation.y = hc.rotY;
+
+          const body = new THREE.Mesh(
+            new THREE.BoxGeometry(hc.w, hc.h, hc.d),
+            new THREE.MeshStandardMaterial({ color: hc.wall, roughness: 0.72 })
+          );
+          body.position.y = hc.h / 2;
+          body.castShadow = true;
+          body.receiveShadow = true;
+          house.add(body);
+
+          const roof = new THREE.Mesh(
+            new THREE.ConeGeometry(Math.max(hc.w, hc.d) * 0.78, 3.3, 4),
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 })
+          );
+          roof.position.y = hc.h + 1.65;
+          roof.rotation.y = Math.PI / 4;
+          roof.castShadow = true;
+          house.add(roof);
+
+          const winMat = new THREE.MeshStandardMaterial({
+            color: 0xfef08a,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 0.75
+          });
+          for (let side of [-1, 1]) {
+            const win = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 0.2), winMat);
+            win.position.set(side * (hc.w * 0.22), hc.h * 0.52, hc.d / 2 + 0.05);
+            house.add(win);
+          }
+
+          envGroup.add(house);
+          obstacles.push({ x: hc.x, z: hc.z, radius: Math.max(hc.w, hc.d) * 0.56 });
+        });
+
+        const benchGroup = new THREE.Group();
+        benchGroup.position.set(5.5, 0, -5.5);
+        benchGroup.rotation.y = -0.4;
+        const seat = new THREE.Mesh(
+          new THREE.BoxGeometry(2.4, 0.16, 0.72),
+          new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 })
+        );
+        seat.position.y = 0.58;
+        seat.castShadow = true;
+        benchGroup.add(seat);
+        for (const lx of [-1.0, 1.0]) {
+          const leg = new THREE.Mesh(
+            new THREE.BoxGeometry(0.14, 0.58, 0.65),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+          );
+          leg.position.set(lx, 0.29, 0);
+          leg.castShadow = true;
+          benchGroup.add(leg);
+        }
+        envGroup.add(benchGroup);
+        obstacles.push({ x: 5.5, z: -5.5, radius: 1.15 });
+
+        addTrafficCar(-26, 12, Math.PI / 2, 6.2, 0x3b82f6, 0xe2e8f0, 'x', 22);
+        addTrafficCar(22, 13.6, -Math.PI / 2, 5.4, 0x10b981, 0x0f172a, 'x', 22);
+      }
+
+      // Расширенный внешний периметр большой карты с дополнительными домиками и ёлками
+      const extraSpots = [
+        [-38, -46], [0, -52], [38, -46], [52, 0],
+        [38, 46], [0, 52], [-38, 46], [-52, 0]
+      ];
+      extraSpots.forEach(([ex, ez], idx) => {
+        const extraTree = new THREE.Group();
+        extraTree.position.set(ex, 0, ez);
+        const s = 1.05 + (idx % 3) * 0.14;
+        extraTree.scale.setScalar(s);
+
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.46, 1.6, 8),
+          new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 })
+        );
+        trunk.position.y = 0.8;
+        trunk.castShadow = true;
+        extraTree.add(trunk);
+
+        for (let i = 0; i < 3; i++) {
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(2.3 - i * 0.42, 2.5 - i * 0.25, 9),
+            new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.8 })
+          );
+          cone.position.y = 2.1 + i * 1.35;
+          cone.castShadow = true;
+          extraTree.add(cone);
+
+          const snowCap = new THREE.Mesh(
+            new THREE.ConeGeometry(1.9 - i * 0.36, 1.0, 9),
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 })
+          );
+          snowCap.position.y = 2.68 + i * 1.35;
+          extraTree.add(snowCap);
+        }
+        envGroup.add(extraTree);
+        obstacles.push({ x: ex, z: ez, radius: 1.5 * s });
+      });
+
+      // Заснеженные ёлочки по периметру большой карты
+      const treeSpots = [
+        [-22, -38], [-8, -42], [6, -40], [26, -38],
+        [42, -10], [44, 6], [40, 28], [22, 42],
+        [-4, 44], [-24, 41], [-42, 22], [-44, -8],
+        [8, -16], [-6, 22], [14, 4]
+      ];
+
+      treeSpots.forEach(([tx, tz]) => {
+        const tree = new THREE.Group();
+        tree.position.set(tx, 0, tz);
+        const s = 0.85 + ((Math.abs(tx * 13 + tz * 7) % 6) * 0.1);
+        tree.scale.setScalar(s);
+
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.3, 0.44, 1.5, 8),
+          new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 })
+        );
+        trunk.position.y = 0.75;
+        trunk.castShadow = true;
+        tree.add(trunk);
+
+        const tierColors = [0x14532d, 0x166534, 0x15803d];
+        for (let i = 0; i < 3; i++) {
+          const cone = new THREE.Mesh(
+            new THREE.ConeGeometry(2.2 - i * 0.42, 2.4 - i * 0.25, 9),
+            new THREE.MeshStandardMaterial({ color: tierColors[i], roughness: 0.8 })
+          );
+          cone.position.y = 2.0 + i * 1.3;
+          cone.castShadow = true;
+          cone.receiveShadow = true;
+          tree.add(cone);
+
+          const snowCap = new THREE.Mesh(
+            new THREE.ConeGeometry(1.82 - i * 0.36, 0.98, 9),
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 })
+          );
+          snowCap.position.y = 2.55 + i * 1.3;
+          tree.add(snowCap);
+        }
+
+        envGroup.add(tree);
+        obstacles.push({ x: tx, z: tz, radius: 1.45 * s });
+      });
+
+      // Уличные фонари
+      const lampSpots = [
+        [-8, -7], [11, -9], [14, 10], [-11, 16], [4, 18]
+      ];
+      lampSpots.forEach(([lx, lz]) => {
+        const lamp = new THREE.Group();
+        lamp.position.set(lx, 0, lz);
+
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.17, 4.8, 8),
+          new THREE.MeshStandardMaterial({
+            color: loc.id === 'mansion' ? 0xd97706 : 0x1e293b,
+            metalness: 0.6,
+            roughness: 0.35
+          })
+        );
+        pole.position.y = 2.4;
+        pole.castShadow = true;
+        lamp.add(pole);
+
+        const bulb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.38, 12, 12),
+          new THREE.MeshStandardMaterial({
+            color: 0xe0f2fe,
+            emissive: loc.id === 'mansion' ? 0xfbbf24 : 0x38bdf8,
+            emissiveIntensity: 1.15
+          })
+        );
+        bulb.position.y = 4.95;
+        lamp.add(bulb);
+
+        envGroup.add(lamp);
+        obstacles.push({ x: lx, z: lz, radius: 0.55 });
+      });
+
+      // Регистрируем статические позиции приёмника и Орлова в препятствиях текущей локации
+      obstacles.push({ x: CONFIG.receiverPos.x, z: CONFIG.receiverPos.z - 0.8, radius: 2.1 });
+      obstacles.push({ x: orlovGroup.position.x, z: orlovGroup.position.z, radius: 0.65 });
+      rebuildPedestrians();
+      rebuildSkiers();
+    }
+
+    function switchLocation(targetLocId) {
+      const loc = LOCATIONS[targetLocId];
+      if (!loc) return;
+
+      if (!state.unlockedLocations.includes(targetLocId)) {
+        if (state.money >= loc.unlockMoney) {
+          state.money = Number((state.money - loc.unlockMoney).toFixed(2));
+          state.unlockedLocations.push(targetLocId);
+          SoundFX.playBuy();
+          appendRadioLog(`Открыта новая локация: ${loc.name}! ${loc.storyText}`);
+          showToast(`Открыта локация «${loc.name}»! Тариф: ×${loc.rateMult.toFixed(2)}`, 4.2);
+        } else {
+          showToast(`Нужно ${formatMoney(loc.unlockMoney)}, чтобы открыть «${loc.name}»`);
+          return;
+        }
+      }
+
+      state.currentLocation = targetLocId;
+      playerGroup.position.set(0, 0, 7);
+      buildEnvironment();
+      populateWaveMounds(state.wave);
+      rebuildMachineEntities();
+      updateLocationButtonsUI();
+      updateHUD();
+      saveProgressToStorage();
+      appendRadioLog(`${loc.storySpeaker} (${loc.name}): ${loc.storyText}`);
+      showToast(`${loc.storyTitle} — ${loc.storyKicker}`, 4.0);
+    }
+
+    function updateLocationButtonsUI() {
+      const btns = document.querySelectorAll('#location-switcher .loc-btn');
+      btns.forEach(btn => {
+        const lid = btn.getAttribute('data-loc');
+        const loc = LOCATIONS[lid];
+        const unlocked = state.unlockedLocations.includes(lid);
+        const active = state.currentLocation === lid;
+
+        if (active) {
+          btn.className = 'loc-btn px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer bg-cyan-500/35 text-white border border-cyan-300/50';
+          btn.textContent = `${loc.icon} ${loc.name.split(' ')[0]}`;
+        } else if (unlocked) {
+          btn.className = 'loc-btn px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer text-sky-200/85 hover:bg-white/10';
+          btn.textContent = `${loc.icon} ${loc.name.split(' ')[0]}`;
+        } else {
+          btn.className = 'loc-btn px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer text-amber-200/90 hover:bg-amber-400/15 border border-amber-300/25';
+          btn.textContent = `🔒 ${loc.name.split(' ')[0]} (${formatMoney(loc.unlockMoney)})`;
+        }
+      });
+    }
+
+    // --- СНЕГОУБОРОЧНЫЕ МАШИНЫ (АВТОСБОР И ДОСТАВКА СНЕГА) ---
+    function createMachineMesh(spec, index) {
+      const group = new THREE.Group();
+      const angle = index * 1.4 + 0.5;
+      const dist = 8 + index * 3.2;
+      group.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
+      group.scale.setScalar(spec.scale);
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.7, 1.15, 2.7),
+        new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.42, metalness: 0.25 })
+      );
+      body.position.y = 0.85;
+      body.castShadow = true;
+      group.add(body);
+
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.95, 1.35),
+        new THREE.MeshStandardMaterial({ color: spec.cabinColor, roughness: 0.3, metalness: 0.4 })
+      );
+      cabin.position.set(0, 1.82, 0.25);
+      cabin.castShadow = true;
+      group.add(cabin);
+
+      const plowBlade = new THREE.Mesh(
+        new THREE.BoxGeometry(2.05, 0.68, 0.32),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.55, roughness: 0.25 })
+      );
+      plowBlade.position.set(0, 0.45, 1.55);
+      plowBlade.castShadow = true;
+      group.add(plowBlade);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 14);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+      const wheels = [];
+      for (const [wx, wz] of [[-0.92, 0.95], [0.92, 0.95], [-0.92, -0.95], [0.92, -0.95]]) {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(wx, 0.42, wz);
+        w.castShadow = true;
+        group.add(w);
+        wheels.push(w);
+      }
+
+      scene.add(group);
+
+      return {
+        spec,
+        group,
+        wheels,
+        yaw: angle + Math.PI / 2,
+        speed: 5.2 + index * 0.9,
+        turnTimer: 1.5 + index * 0.8,
+        collectAccum: 0
+      };
+    }
+
+    function rebuildMachineEntities() {
+      for (const m of machineEntities) {
+        scene.remove(m.group);
+      }
+      machineEntities.length = 0;
+
+      state.ownedMachines.forEach((machineId, idx) => {
+        const spec = MACHINES.find(item => item.id === machineId);
+        if (spec) {
+          machineEntities.push(createMachineMesh(spec, idx));
+        }
+      });
+    }
+
+    function updateMachines(dt) {
+      if (machineEntities.length === 0) return;
+
+      for (const mc of machineEntities) {
+        mc.turnTimer -= dt;
+        if (mc.turnTimer <= 0) {
+          mc.turnTimer = 1.4 + Math.random() * 1.8;
+          const nearest = snowMounds.find(m => m.snowKg > 0.1);
+          if (nearest) {
+            const targetAngle = Math.atan2(nearest.x - mc.group.position.x, nearest.z - mc.group.position.z);
+            const weave = Math.sin(performance.now() * 0.003 + mc.yaw) * 0.35;
+            mc.yaw = targetAngle + weave;
+          } else {
+            mc.yaw += (Math.random() - 0.5) * 2.1;
+          }
+        }
+
+        const distCenter = Math.hypot(mc.group.position.x, mc.group.position.z);
+        if (distCenter > CONFIG.arenaRadius - 5.5) {
+          mc.yaw = Math.atan2(-mc.group.position.x, -mc.group.position.z);
+        }
+
+        const prevX = mc.group.position.x;
+        const prevZ = mc.group.position.z;
+        mc.group.position.x += Math.sin(mc.yaw) * mc.speed * dt;
+        mc.group.position.z += Math.cos(mc.yaw) * mc.speed * dt;
+        resolveCollisions(mc.group.position, 1.35 * mc.spec.scale);
+
+        const actualDx = mc.group.position.x - prevX;
+        const actualDz = mc.group.position.z - prevZ;
+        if (Math.hypot(actualDx, actualDz) < mc.speed * dt * 0.25) {
+          mc.yaw += 1.45;
+        }
+
+        mc.group.rotation.y = mc.yaw;
+
+        for (const w of mc.wheels) {
+          w.rotation.x += mc.speed * dt * 2.4;
+        }
+
+        // Машина собирает снег с ближайших сугробов и приносит оплату только за реально собранный снег
+        let harvestedKg = 0;
+        const reachRadius = 3.8 * mc.spec.scale;
+        for (const mound of snowMounds) {
+          if (mound.snowKg <= 0.05) continue;
+          const dist = Math.hypot(mc.group.position.x - mound.x, mc.group.position.z - mound.z);
+          if (dist <= reachRadius) {
+            const take = Math.min(mound.snowKg, mc.spec.harvestKgPerSec * dt);
+            mound.snowKg = Number(Math.max(0, mound.snowKg - take).toFixed(2));
+            state.currentWaveRemainingKg = Math.max(0, state.currentWaveRemainingKg - take);
+            harvestedKg += take;
+
+            if (mound.snowKg <= 0.05) {
+              scene.remove(mound.group);
+              const idx = snowMounds.indexOf(mound);
+              if (idx !== -1) snowMounds.splice(idx, 1);
+            } else {
+              const ratio = Math.max(0.28, mound.snowKg / Math.max(1, mound.maxSnowKg));
+              const baseScale = 0.72 + Math.min(0.85, (mound.maxSnowKg / 40) * 0.55);
+              mound.group.scale.setScalar(baseScale * (0.45 + ratio * 0.55));
+            }
+            break;
+          }
+        }
+
+        mc.collectAccum += harvestedKg;
+        if (mc.collectAccum >= 4.0) {
+          const batchKg = Number(mc.collectAccum.toFixed(2));
+          mc.collectAccum = 0;
+          const earned = Number((batchKg * getPricePerKg()).toFixed(2));
+          state.money = Number((state.money + earned).toFixed(2));
+          state.totalDeliveredKg = Number((state.totalDeliveredKg + batchKg).toFixed(2));
+          state.deliveredByLocation[state.currentLocation] = Number(
+            ((state.deliveredByLocation[state.currentLocation] || 0) + batchKg).toFixed(2)
+          );
+          spawnFloatingText(
+            `🚜 +${formatMoney(earned)}`,
+            new THREE.Vector3(mc.group.position.x, 2.3, mc.group.position.z),
+            'text-emerald-300',
+            'text-xs sm:text-sm'
+          );
+          checkStoryProgression();
+          checkWaveProgress();
+          updateHUD();
+        }
+      }
+    }
+
+    // --- ЛЫЖНИКИ НА ГОРНОЛЫЖНОМ КУРОРТЕ (КАТАЮТСЯ НА ЛЫЖАХ ПО СКЛОНАМ) ---
+    function createSkierMesh(profile, index) {
+      const root = new THREE.Group();
+      const body = new THREE.Group();
+      root.add(body);
+
+      const startX = -26 + index * 11;
+      const startZ = -34 + (index % 2) * 8;
+      root.position.set(startX, 0, startZ);
+
+      const suitMat = new THREE.MeshStandardMaterial({ color: profile.coat, roughness: 0.45, metalness: 0.15 });
+      const trimMat = new THREE.MeshStandardMaterial({ color: profile.scarf, roughness: 0.45 });
+      const helmetMat = new THREE.MeshStandardMaterial({ color: profile.hat, roughness: 0.35 });
+      const skiMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.55 });
+      const skiTipMat = new THREE.MeshStandardMaterial({ color: profile.scarf, roughness: 0.35 });
+
+      // Две длинные лыжи под ногами с загнутыми носками
+      for (const side of [-0.22, 0.22]) {
+        const ski = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 2.15), skiMat);
+        ski.position.set(side, 0.04, 0.15);
+        ski.castShadow = true;
+        ski.receiveShadow = true;
+        body.add(ski);
+
+        const tip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.32), skiTipMat);
+        tip.position.set(side, 0.1, 1.24);
+        tip.rotation.x = -0.38;
+        body.add(tip);
+      }
+
+      // Лыжные ботинки и ноги в наклоне вперёд для карвинга
+      const legGeo = new THREE.CylinderGeometry(0.12, 0.13, 0.65, 10);
+      const lLeg = new THREE.Mesh(legGeo, suitMat);
+      lLeg.position.set(-0.22, 0.42, 0.05);
+      lLeg.rotation.x = 0.22;
+      lLeg.castShadow = true;
+      body.add(lLeg);
+
+      const rLeg = new THREE.Mesh(legGeo, suitMat);
+      rLeg.position.set(0.22, 0.42, 0.05);
+      rLeg.rotation.x = 0.22;
+      rLeg.castShadow = true;
+      body.add(rLeg);
+
+      // Горнолыжная куртка и шлем с маской
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 1.02, 14), suitMat);
+      torso.position.set(0, 1.15, 0.12);
+      torso.rotation.x = 0.26;
+      torso.castShadow = true;
+      body.add(torso);
+
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.41, 0.14, 14), trimMat);
+      stripe.position.set(0, 1.18, 0.13);
+      stripe.rotation.x = 0.26;
+      body.add(stripe);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.29, 16, 16), helmetMat);
+      head.position.set(0, 1.84, 0.26);
+      head.castShadow = true;
+      body.add(head);
+
+      const goggles = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.13, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9, roughness: 0.15 })
+      );
+      goggles.position.set(0, 1.86, 0.48);
+      body.add(goggles);
+
+      // Руки с лыжными палками
+      const poleGeo = new THREE.CylinderGeometry(0.022, 0.022, 1.25, 6);
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.3 });
+
+      const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.56, 10), suitMat);
+      lArm.position.set(-0.44, 1.36, 0.16);
+      lArm.rotation.x = -0.35;
+      lArm.castShadow = true;
+      body.add(lArm);
+
+      const lPole = new THREE.Mesh(poleGeo, poleMat);
+      lPole.position.set(-0.56, 0.72, 0.35);
+      lPole.rotation.x = 0.42;
+      body.add(lPole);
+
+      const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.56, 10), suitMat);
+      rArm.position.set(0.44, 1.36, 0.16);
+      rArm.rotation.x = -0.35;
+      rArm.castShadow = true;
+      body.add(rArm);
+
+      const rPole = new THREE.Mesh(poleGeo, poleMat);
+      rPole.position.set(0.56, 0.72, 0.35);
+      rPole.rotation.x = 0.42;
+      body.add(rPole);
+
+      scene.add(root);
+
+      return {
+        root,
+        body,
+        baseX: startX,
+        yaw: 0.25,
+        speed: 6.8 + (index % 3) * 1.3,
+        carvePhase: index * 1.35,
+        dirZ: 1
+      };
+    }
+
+    function rebuildSkiers() {
+      for (const s of skiers) {
+        scene.remove(s.root);
+      }
+      skiers.length = 0;
+
+      if (getCurrentLocationConfig().id !== 'resort') return;
+      for (let i = 0; i < 6; i++) {
+        const profile = PEDESTRIAN_PROFILES[i % PEDESTRIAN_PROFILES.length];
+        skiers.push(createSkierMesh(profile, i));
+      }
+    }
+
+    function updateSkiers(dt, timeSec) {
+      if (skiers.length === 0) return;
+
+      for (const s of skiers) {
+        // Плавное змеевидное катание на лыжах вдоль склонов курорта
+        const carveWave = Math.sin(timeSec * 2.4 + s.carvePhase);
+        const targetX = s.baseX + Math.sin(timeSec * 0.75 + s.carvePhase) * 9.5;
+        const dx = (targetX - s.root.position.x) * Math.min(1, dt * 3.5);
+        const dz = s.dirZ * s.speed * dt;
+
+        s.root.position.x += dx;
+        s.root.position.z += dz;
+
+        if (s.root.position.z > CONFIG.arenaRadius - 6) {
+          s.dirZ = -1;
+        } else if (s.root.position.z < -CONFIG.arenaRadius + 8) {
+          s.dirZ = 1;
+        }
+
+        const moveYaw = Math.atan2(dx / Math.max(0.001, dt), dz / Math.max(0.001, dt));
+        s.root.rotation.y = moveYaw;
+        s.body.rotation.z = -carveWave * 0.24;
+        s.body.position.y = Math.abs(carveWave) * 0.06;
+      }
+    }
+
+    // --- КРИО-ПРИЁМНИК (СТАНЦИЯ СДАЧИ СНЕГА) ---
+    let receiverRingMesh;
+    let receiverCoreMesh;
+    let receiverDisplayCanvas;
+    let receiverDisplayCtx;
+    let receiverDisplayTexture;
+
+    function buildReceiverStation() {
+      const group = new THREE.Group();
+      group.position.copy(CONFIG.receiverPos);
+
+      // Основание станции
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.2, 3.6, 0.45, 24),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.35 })
+      );
+      base.position.y = 0.225;
+      base.receiveShadow = true;
+      base.castShadow = true;
+      group.add(base);
+
+      // Светящееся кольцо зоны приёма
+      const zoneGeo = new THREE.RingGeometry(CONFIG.receiverRadius - 0.35, CONFIG.receiverRadius, 40);
+      const zoneMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72
+      });
+      receiverRingMesh = new THREE.Mesh(zoneGeo, zoneMat);
+      receiverRingMesh.rotation.x = -Math.PI / 2;
+      receiverRingMesh.position.y = 0.06;
+      group.add(receiverRingMesh);
+
+      // Центральный крио-контейнер с приёмной воронкой
+      const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.55, 1.65, 3.4, 20),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.7, roughness: 0.25 })
+      );
+      tank.position.set(0, 1.9, -0.8);
+      tank.castShadow = true;
+      group.add(tank);
+
+      // Светящийся крио-стержень
+      receiverCoreMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.45, 3.8, 16),
+        new THREE.MeshStandardMaterial({
+          color: 0x67e8f9,
+          emissive: 0x06b6d4,
+          emissiveIntensity: 1.4,
+          roughness: 0.15
+        })
+      );
+      receiverCoreMesh.position.set(0, 2.3, -0.8);
+      group.add(receiverCoreMesh);
+
+      // Приёмная труба-воротник
+      const pipe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.95, 0.65, 1.6, 16),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.5, roughness: 0.3 })
+      );
+      pipe.position.set(0.9, 1.35, 0.5);
+      pipe.rotation.z = -0.38;
+      pipe.castShadow = true;
+      group.add(pipe);
+
+      // Электронное табло над станцией
+      receiverDisplayCanvas = document.createElement('canvas');
+      receiverDisplayCanvas.width = 512;
+      receiverDisplayCanvas.height = 160;
+      receiverDisplayCtx = receiverDisplayCanvas.getContext('2d');
+      receiverDisplayTexture = new THREE.CanvasTexture(receiverDisplayCanvas);
+
+      const boardMat = new THREE.MeshBasicMaterial({ map: receiverDisplayTexture });
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.2), boardMat);
+      board.position.set(0, 4.45, -0.8);
+      group.add(board);
+
+      scene.add(group);
+      updateReceiverBoard();
+    }
+
+    // --- 3D-ПЕРСОНАЖ ИНЖЕНЕР ОРЛОВ (ГОВОРИТ В ПРОЛОГЕ И ЖДЁТ У ПРИЁМНИКА) ---
+    const orlovGroup = new THREE.Group();
+    const orlovBodyGroup = new THREE.Group();
+    let orlovHeadMesh;
+    let orlovRightArmPivot;
+    let orlovLeftArmPivot;
+    let orlovHelmetLight;
+
+    function buildEngineerOrlov() {
+      // Очищаем дочерние элементы при повторном построении
+      while (orlovBodyGroup.children.length > 0) {
+        orlovBodyGroup.remove(orlovBodyGroup.children[0]);
+      }
+
+      // Стоит рядом с Крио-Приёмником лицом к двору и игроку
+      orlovGroup.position.set(CONFIG.receiverPos.x + 2.55, 0, CONFIG.receiverPos.z + 2.35);
+      orlovGroup.rotation.y = 0.78;
+      scene.add(orlovGroup);
+      orlovGroup.add(orlovBodyGroup);
+
+      // Сапоги и штаны с деталями
+      const pantMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+      const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.15 });
+      for (const side of [-0.21, 0.21]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.155, 0.62, 14), pantMat);
+        leg.position.set(side, 0.45, 0);
+        leg.castShadow = true;
+        orlovBodyGroup.add(leg);
+
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.36), bootMat);
+        boot.position.set(side, 0.1, 0.04);
+        boot.castShadow = true;
+        orlovBodyGroup.add(boot);
+      }
+
+      // Тёплая куртка инженера, воротник, ремень и светоотражающие полосы
+      const jacket = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.56, 1.24, 18),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.48, metalness: 0.1 })
+      );
+      jacket.position.y = 1.32;
+      jacket.castShadow = true;
+      orlovBodyGroup.add(jacket);
+
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.34, 0.44, 0.2, 16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 })
+      );
+      collar.position.y = 1.92;
+      orlovBodyGroup.add(collar);
+
+      const belt = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.51, 0.52, 0.11, 18),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.35 })
+      );
+      belt.position.y = 0.88;
+      orlovBodyGroup.add(belt);
+
+      const stripeUpper = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.49, 0.51, 0.11, 18),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.28, roughness: 0.25 })
+      );
+      stripeUpper.position.y = 1.48;
+      orlovBodyGroup.add(stripeUpper);
+
+      const stripeLower = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.53, 0.55, 0.11, 18),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.22, roughness: 0.25 })
+      );
+      stripeLower.position.y = 1.12;
+      orlovBodyGroup.add(stripeLower);
+
+      // Голова, лицо, визор и каска с фонариком
+      orlovHeadMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.35, 20, 20),
+        new THREE.MeshStandardMaterial({ color: 0xfcd34d, roughness: 0.46 })
+      );
+      orlovHeadMesh.position.y = 2.22;
+      orlovHeadMesh.castShadow = true;
+      orlovBodyGroup.add(orlovHeadMesh);
+
+      const nose = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.1, 0.12),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 })
+      );
+      nose.position.set(0, 2.18, 0.36);
+      orlovBodyGroup.add(nose);
+
+      const visor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.46, 0.14, 0.18),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.8, roughness: 0.18 })
+      );
+      visor.position.set(0, 2.27, 0.28);
+      orlovBodyGroup.add(visor);
+
+      const visorGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.05, 0.03),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x22d3ee, emissiveIntensity: 1.2 })
+      );
+      visorGlow.position.set(0, 2.27, 0.375);
+      orlovBodyGroup.add(visorGlow);
+
+      const helmet = new THREE.Mesh(
+        new THREE.SphereGeometry(0.395, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.32, metalness: 0.22 })
+      );
+      helmet.position.y = 2.28;
+      helmet.castShadow = true;
+      orlovBodyGroup.add(helmet);
+
+      const helmetRim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.385, 0.035, 10, 24),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 })
+      );
+      helmetRim.rotation.x = Math.PI / 2;
+      helmetRim.position.y = 2.31;
+      orlovBodyGroup.add(helmetRim);
+
+      orlovHelmetLight = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 0.13, 0.15),
+        new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 1.8 })
+      );
+      orlovHelmetLight.position.set(0, 2.43, 0.36);
+      orlovBodyGroup.add(orlovHelmetLight);
+
+      // Руки, перчатки и шарниры для живой жестикуляции во время речи
+      const armGeo = new THREE.CylinderGeometry(0.115, 0.11, 0.62, 12);
+      const armMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.52 });
+      const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+
+      orlovRightArmPivot = new THREE.Group();
+      orlovRightArmPivot.position.set(0.56, 1.72, 0);
+      const rShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), armMat);
+      orlovRightArmPivot.add(rShoulder);
+
+      const rArm = new THREE.Mesh(armGeo, armMat);
+      rArm.position.y = -0.28;
+      rArm.castShadow = true;
+      orlovRightArmPivot.add(rArm);
+
+      const rGlove = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 12), gloveMat);
+      rGlove.position.y = -0.6;
+      orlovRightArmPivot.add(rGlove);
+
+      // Планшет/рация в правой руке
+      const tablet = new THREE.Mesh(
+        new THREE.BoxGeometry(0.3, 0.22, 0.05),
+        new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0ea5e9, emissiveIntensity: 0.85 })
+      );
+      tablet.position.set(0, -0.64, 0.1);
+      tablet.rotation.x = -0.5;
+      orlovRightArmPivot.add(tablet);
+      orlovBodyGroup.add(orlovRightArmPivot);
+
+      orlovLeftArmPivot = new THREE.Group();
+      orlovLeftArmPivot.position.set(-0.56, 1.72, 0);
+      const lShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), armMat);
+      orlovLeftArmPivot.add(lShoulder);
+
+      const lArm = new THREE.Mesh(armGeo, armMat);
+      lArm.position.y = -0.28;
+      lArm.castShadow = true;
+      orlovLeftArmPivot.add(lArm);
+
+      const lGlove = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 12), gloveMat);
+      lGlove.position.y = -0.6;
+      orlovLeftArmPivot.add(lGlove);
+      orlovBodyGroup.add(orlovLeftArmPivot);
+
+      scene.add(orlovGroup);
+    }
+
+    // Живая анимация речи, дыхания и жестов Инженера Орлова
+    function updateEngineerOrlov(dt, timeSec) {
+      if (!orlovBodyGroup) return;
+
+      const isSpeaking = !state.started && !state.shopOpen && !state.loreOpen;
+      const breath = Math.sin(timeSec * 2.2) * 0.025;
+      orlovBodyGroup.position.y = Math.max(0, breath);
+
+      if (orlovHeadMesh) {
+        if (isSpeaking) {
+          orlovHeadMesh.rotation.x = Math.sin(timeSec * 8.5) * 0.08 + 0.04;
+          orlovHeadMesh.rotation.y = Math.sin(timeSec * 2.4) * 0.14;
+          orlovHeadMesh.rotation.z = Math.cos(timeSec * 6.2) * 0.04;
+        } else {
+          orlovHeadMesh.rotation.x *= 0.88;
+          orlovHeadMesh.rotation.y = Math.sin(timeSec * 1.1) * 0.08;
+          orlovHeadMesh.rotation.z *= 0.88;
+        }
+      }
+
+      if (orlovRightArmPivot) {
+        if (isSpeaking) {
+          orlovRightArmPivot.rotation.x = -0.55 + Math.sin(timeSec * 4.8) * 0.34;
+          orlovRightArmPivot.rotation.z = -0.18 + Math.cos(timeSec * 3.6) * 0.16;
+        } else {
+          orlovRightArmPivot.rotation.x = -0.25 + Math.sin(timeSec * 1.6) * 0.05;
+          orlovRightArmPivot.rotation.z = -0.08;
+        }
+      }
+
+      if (orlovLeftArmPivot) {
+        if (isSpeaking) {
+          orlovLeftArmPivot.rotation.x = -0.35 + Math.cos(timeSec * 4.2) * 0.25;
+          orlovLeftArmPivot.rotation.z = 0.14 + Math.sin(timeSec * 3.2) * 0.12;
+        } else {
+          orlovLeftArmPivot.rotation.x = -0.12 + Math.cos(timeSec * 1.5) * 0.04;
+          orlovLeftArmPivot.rotation.z = 0.06;
+        }
+      }
+
+      if (orlovHelmetLight) {
+        orlovHelmetLight.material.emissiveIntensity = isSpeaking
+          ? 1.7 + Math.sin(timeSec * 9.0) * 0.45
+          : 1.35 + Math.sin(timeSec * 2.5) * 0.2;
+      }
+    }
+
+    // --- ПРОХОЖИЕ (ЖИВЫЕ 3D-ФИГУРКИ, КОТОРЫЕ ПРОСТО ХОДЯТ ПО ЛОКАЦИИ) ---
+    const PEDESTRIAN_PROFILES = [
+      { coat: 0x3b82f6, scarf: 0xf43f5e, hat: 0x1d4ed8, pants: 0x1e293b, hasBag: true },
+      { coat: 0x10b981, scarf: 0xfbbf24, hat: 0x047857, pants: 0x334155, hasBag: false },
+      { coat: 0xa855f7, scarf: 0x38bdf8, hat: 0x7e22ce, pants: 0x1e1b4b, hasBag: true },
+      { coat: 0xec4899, scarf: 0xfef08a, hat: 0xbe185d, pants: 0x1e293b, hasBag: false },
+      { coat: 0x0ea5e9, scarf: 0xf97316, hat: 0x0369a1, pants: 0x0f172a, hasBag: true },
+      { coat: 0xeab308, scarf: 0xef4444, hat: 0xa16207, pants: 0x1e293b, hasBag: false }
+    ];
+
+    function createPedestrianMesh(profile, index) {
+      const root = new THREE.Group();
+      const body = new THREE.Group();
+      root.add(body);
+
+      const angle = (index / PEDESTRIAN_PROFILES.length) * Math.PI * 2 + 0.4;
+      const radius = 8 + (index % 3) * 5.5;
+      root.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+
+      const coatMat = new THREE.MeshStandardMaterial({ color: profile.coat, roughness: 0.62 });
+      const scarfMat = new THREE.MeshStandardMaterial({ color: profile.scarf, roughness: 0.55 });
+      const hatMat = new THREE.MeshStandardMaterial({ color: profile.hat, roughness: 0.65 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: profile.pants, roughness: 0.8 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 });
+
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 1.05, 14), coatMat);
+      torso.position.y = 1.18;
+      torso.castShadow = true;
+      body.add(torso);
+
+      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.08, 10, 18), scarfMat);
+      scarf.rotation.x = Math.PI / 2;
+      scarf.position.y = 1.7;
+      scarf.castShadow = true;
+      body.add(scarf);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 16), skinMat);
+      head.position.y = 1.96;
+      head.castShadow = true;
+      body.add(head);
+
+      const hat = new THREE.Mesh(
+        new THREE.SphereGeometry(0.3, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        hatMat
+      );
+      hat.position.y = 2.0;
+      hat.castShadow = true;
+      body.add(hat);
+
+      const pompom = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), scarfMat);
+      pompom.position.y = 2.32;
+      body.add(pompom);
+
+      const legGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.66, 10);
+      const lLeg = new THREE.Mesh(legGeo, pantsMat);
+      lLeg.position.set(-0.16, 0.33, 0);
+      lLeg.castShadow = true;
+      body.add(lLeg);
+
+      const rLeg = new THREE.Mesh(legGeo, pantsMat);
+      rLeg.position.set(0.16, 0.33, 0);
+      rLeg.castShadow = true;
+      body.add(rLeg);
+
+      const armGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.56, 10);
+      const lArm = new THREE.Mesh(armGeo, coatMat);
+      lArm.position.set(-0.42, 1.38, 0);
+      lArm.castShadow = true;
+      body.add(lArm);
+
+      const rArm = new THREE.Mesh(armGeo, coatMat);
+      rArm.position.set(0.42, 1.38, 0);
+      rArm.castShadow = true;
+      body.add(rArm);
+
+      if (profile.hasBag) {
+        const bag = new THREE.Mesh(
+          new THREE.BoxGeometry(0.26, 0.3, 0.16),
+          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 })
+        );
+        bag.position.set(0.45, 0.85, 0.08);
+        bag.castShadow = true;
+        body.add(bag);
+      }
+
+      scene.add(root);
+
+      const walkAngle = Math.random() * Math.PI * 2;
+      return {
+        root,
+        body,
+        lLeg,
+        rLeg,
+        lArm,
+        rArm,
+        yaw: walkAngle,
+        speed: 1.45 + (index % 3) * 0.25,
+        phase: Math.random() * Math.PI * 2,
+        turnTimer: 2.2 + Math.random() * 3.0
+      };
+    }
+
+    function rebuildPedestrians() {
+      for (const p of pedestrians) {
+        scene.remove(p.root);
+      }
+      pedestrians.length = 0;
+
+      const loc = getCurrentLocationConfig();
+      const count = loc.id === 'courtyard' ? 6 : 5;
+      for (let i = 0; i < count; i++) {
+        const profile = PEDESTRIAN_PROFILES[i % PEDESTRIAN_PROFILES.length];
+        pedestrians.push(createPedestrianMesh(profile, i));
+      }
+    }
+
+    function updatePedestrians(dt, timeSec) {
+      for (const p of pedestrians) {
+        p.turnTimer -= dt;
+        if (p.turnTimer <= 0) {
+          p.turnTimer = 2.4 + Math.random() * 3.2;
+          p.yaw += (Math.random() - 0.5) * 1.4;
+        }
+
+        // Мягко разворачиваем прохожих от края арены, чтобы они просто гуляли по локации
+        const distCenter = Math.hypot(p.root.position.x, p.root.position.z);
+        if (distCenter > CONFIG.arenaRadius - 4.5) {
+          const toCenter = Math.atan2(-p.root.position.x, -p.root.position.z);
+          let diff = toCenter - p.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          p.yaw += diff * Math.min(1, dt * 3.0);
+        }
+
+        const prevX = p.root.position.x;
+        const prevZ = p.root.position.z;
+        p.root.position.x += Math.sin(p.yaw) * p.speed * dt;
+        p.root.position.z += Math.cos(p.yaw) * p.speed * dt;
+        resolveCollisions(p.root.position, 0.52);
+
+        // Если прохожий упёрся в препятствие — плавно меняем направление
+        const moved = Math.hypot(p.root.position.x - prevX, p.root.position.z - prevZ);
+        if (moved < p.speed * dt * 0.35) {
+          p.yaw += 1.25;
+        }
+
+        p.root.rotation.y = p.yaw;
+        const cycle = timeSec * (5.2 + p.speed * 0.8) + p.phase;
+        p.lLeg.rotation.x = Math.sin(cycle) * 0.45;
+        p.rLeg.rotation.x = -Math.sin(cycle) * 0.45;
+        p.lArm.rotation.x = -Math.sin(cycle) * 0.35;
+        p.rArm.rotation.x = Math.sin(cycle) * 0.35;
+        p.body.position.y = Math.abs(Math.cos(cycle)) * 0.045;
+      }
+    }
+
+    // --- ПЕРСОНАЖ ОТ 3-ГО ЛИЦА, ЛОПАТА И ВЕДРО ---
+    const playerGroup = new THREE.Group();
+    const bodyPivot = new THREE.Group();
+    const shovelPivot = new THREE.Group();
+    let bucketMesh;
+    let bucketSnowMesh;
+    let shovelHandleMesh;
+    let shovelBladeMesh;
+    let leftLegMesh;
+    let rightLegMesh;
+    let leftArmMesh;
+    let targetIndicatorRing;
+
+    function buildPlayer() {
+      while (bodyPivot.children.length > 0) {
+        bodyPivot.remove(bodyPivot.children[0]);
+      }
+
+      playerGroup.position.set(0, 0, 6);
+      scene.add(playerGroup);
+      playerGroup.add(bodyPivot);
+
+      // Куртка / торс с воротником и поясом
+      const torso = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.52, 1.15, 16),
+        new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.55 })
+      );
+      torso.position.y = 1.25;
+      torso.castShadow = true;
+      bodyPivot.add(torso);
+
+      const collar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.31, 0.41, 0.18, 14),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 })
+      );
+      collar.position.y = 1.82;
+      bodyPivot.add(collar);
+
+      // Голова и зимняя шапка с отворотом
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.34, 18, 18),
+        new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.48 })
+      );
+      head.position.y = 2.12;
+      head.castShadow = true;
+      bodyPivot.add(head);
+
+      const beanie = new THREE.Mesh(
+        new THREE.SphereGeometry(0.365, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.62 })
+      );
+      beanie.position.y = 2.15;
+      beanie.castShadow = true;
+      bodyPivot.add(beanie);
+
+      const cuff = new THREE.Mesh(
+        new THREE.TorusGeometry(0.355, 0.045, 10, 22),
+        new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.65 })
+      );
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.y = 2.16;
+      bodyPivot.add(cuff);
+
+      // Ноги и ботинки для анимации ходьбы
+      const legGeo = new THREE.CylinderGeometry(0.14, 0.145, 0.62, 12);
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+      const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+      leftLegMesh = new THREE.Mesh(legGeo, legMat);
+      leftLegMesh.position.set(-0.2, 0.42, 0);
+      leftLegMesh.castShadow = true;
+      bodyPivot.add(leftLegMesh);
+
+      const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.34), bootMat);
+      lBoot.position.set(0, -0.32, 0.04);
+      leftLegMesh.add(lBoot);
+
+      rightLegMesh = new THREE.Mesh(legGeo, legMat);
+      rightLegMesh.position.set(0.2, 0.42, 0);
+      rightLegMesh.castShadow = true;
+      bodyPivot.add(rightLegMesh);
+
+      const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.34), bootMat);
+      rBoot.position.set(0, -0.32, 0.04);
+      rightLegMesh.add(rBoot);
+
+      // Левая рука и перчатка
+      leftArmMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 0.58, 10),
+        new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.62 })
+      );
+      leftArmMesh.position.set(-0.52, 1.48, 0.05);
+      leftArmMesh.castShadow = true;
+      bodyPivot.add(leftArmMesh);
+
+      const lGlove = new THREE.Mesh(
+        new THREE.SphereGeometry(0.12, 10, 10),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 })
+      );
+      lGlove.position.y = -0.31;
+      leftArmMesh.add(lGlove);
+
+      // Контейнер / ведро за спиной или сбоку для наглядного заполнения снегом
+      const bucketGroup = new THREE.Group();
+      bucketGroup.position.set(0, 1.25, -0.58);
+      bodyPivot.add(bucketGroup);
+
+      bucketMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.38, 0.28, 0.46, 16, 1, true),
+        new THREE.MeshStandardMaterial({
+          color: 0x94a3b8,
+          roughness: 0.45,
+          metalness: 0.35,
+          side: THREE.DoubleSide
+        })
+      );
+      bucketMesh.castShadow = true;
+      bucketGroup.add(bucketMesh);
+
+      bucketSnowMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.34, 0.26, 0.36, 14),
+        new THREE.MeshStandardMaterial({
+          color: 0xf8fafc,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.15,
+          roughness: 0.5
+        })
+      );
+      bucketSnowMesh.visible = false;
+      bucketGroup.add(bucketSnowMesh);
+
+      // Лопата в правой руке с шарниром для взмаха
+      shovelPivot.position.set(0.54, 1.42, 0.22);
+      bodyPivot.add(shovelPivot);
+
+      shovelHandleMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.045, 1.35, 8),
+        new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.6 })
+      );
+      shovelHandleMesh.position.set(0, -0.25, 0.35);
+      shovelHandleMesh.rotation.x = Math.PI / 3.2;
+      shovelHandleMesh.castShadow = true;
+      shovelPivot.add(shovelHandleMesh);
+
+      shovelBladeMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.06, 0.52),
+        new THREE.MeshStandardMaterial({ color: 0x57534e, metalness: 0.5, roughness: 0.35 })
+      );
+      shovelBladeMesh.position.set(0, -0.62, 0.92);
+      shovelBladeMesh.rotation.x = 0.25;
+      shovelBladeMesh.castShadow = true;
+      shovelPivot.add(shovelBladeMesh);
+
+      // Кольцо подсветки выбранного сугроба
+      const ringGeo = new THREE.RingGeometry(1.15, 1.42, 28);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.78
+      });
+      targetIndicatorRing = new THREE.Mesh(ringGeo, ringMat);
+      targetIndicatorRing.rotation.x = -Math.PI / 2;
+      targetIndicatorRing.position.y = 0.07;
+      targetIndicatorRing.visible = false;
+      scene.add(targetIndicatorRing);
+
+      applyEquipmentVisuals();
+    }
+
+    // --- UI, СЮЖЕТНЫЙ ПРОЛОГ И ВСПЛЫВАЮЩИЕ УВЕДОМЛЕНИЯ ---
+    const ui = {
+      storyModal: document.getElementById('story-modal'),
+      storyStepBadge: document.getElementById('story-step-badge'),
+      storyFrameCard: document.getElementById('story-frame-card'),
+      storyFrameIcon: document.getElementById('story-frame-icon'),
+      storyFrameKicker: document.getElementById('story-frame-kicker'),
+      storyFrameTitle: document.getElementById('story-frame-title'),
+      storySpeakerTag: document.getElementById('story-speaker-tag'),
+      storyFrameBody: document.getElementById('story-frame-body'),
+      btnStoryPrev: document.getElementById('btn-story-prev'),
+      btnStoryNext: document.getElementById('btn-story-next'),
+      shopModal: document.getElementById('shop-modal'),
+      loreModal: document.getElementById('lore-modal'),
+      lorePhasesList: document.getElementById('lore-phases-list'),
+      loreRadioLog: document.getElementById('lore-radio-log'),
+      hudTop: document.getElementById('hud-top'),
+      hudBottom: document.getElementById('hud-bottom'),
+      hudMoney: document.getElementById('hud-money'),
+      shopMoney: document.getElementById('shop-money'),
+      hudBucketName: document.getElementById('hud-bucket-name'),
+      hudSnowText: document.getElementById('hud-snow-text'),
+      hudSnowBar: document.getElementById('hud-snow-bar'),
+      hudRate: document.getElementById('hud-rate'),
+      hudWave: document.getElementById('hud-wave'),
+      hudPhaseTitle: document.getElementById('hud-phase-title'),
+      hudPhaseGoal: document.getElementById('hud-phase-goal'),
+      hudClearBar: document.getElementById('hud-clear-bar'),
+      hudClearPct: document.getElementById('hud-clear-pct'),
+      contextPromptText: document.getElementById('context-prompt-text'),
+      floatingLayer: document.getElementById('floating-layer'),
+      eventToast: document.getElementById('event-toast'),
+      eventToastText: document.getElementById('event-toast-text'),
+      soundIcon: document.getElementById('sound-icon'),
+      soundLabel: document.getElementById('sound-label')
+    };
+
+    function appendRadioLog(text) {
+      const timeNow = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      state.radioLogs.unshift({ time: timeNow, text });
+      if (state.radioLogs.length > 24) state.radioLogs.length = 24;
+    }
+
+    function renderPrologueFrame() {
+      const frame = PROLOGUE_FRAMES[state.prologueStep] || PROLOGUE_FRAMES[0];
+      ui.storyStepBadge.textContent = frame.badge;
+      ui.storyFrameIcon.textContent = frame.icon;
+      ui.storyFrameKicker.textContent = frame.kicker;
+      ui.storyFrameTitle.textContent = frame.title;
+      ui.storySpeakerTag.textContent = frame.speaker;
+      ui.storyFrameBody.innerHTML = frame.paragraphs.map(p => `<p>${p}</p>`).join('');
+
+      // Перезапускаем анимацию появления кадра
+      ui.storyFrameCard.classList.remove('story-panel-enter');
+      void ui.storyFrameCard.offsetWidth;
+      ui.storyFrameCard.classList.add('story-panel-enter');
+
+      const dots = document.querySelectorAll('#story-dots .story-dot');
+      dots.forEach((dot, idx) => {
+        if (idx === state.prologueStep) {
+          dot.className = 'story-dot w-6 h-2 rounded-full bg-cyan-300 transition-all';
+        } else {
+          dot.className = 'story-dot w-2.5 h-2 rounded-full bg-white/30 transition-all';
+        }
+      });
+
+      ui.btnStoryPrev.disabled = state.prologueStep === 0;
+      ui.btnStoryNext.disabled = state.prologueStep >= PROLOGUE_FRAMES.length - 1;
+      ui.btnStoryNext.textContent = state.prologueStep >= PROLOGUE_FRAMES.length - 1
+        ? 'Последняя реплика'
+        : 'Дальше (Пробел) →';
+    }
+
+    function showToast(message, duration = 3.2) {
+      if (!ui.eventToast || !ui.eventToastText) return;
+      ui.eventToastText.textContent = message;
+      ui.eventToast.classList.remove('hidden');
+      state.toastTimer = duration;
+    }
+
+    function spawnFloatingText(text, worldPos, colorClass = 'text-amber-300', sizeClass = 'text-base sm:text-lg') {
+      const projected = worldPos.clone().project(camera);
+      if (projected.z > 1) return;
+      const x = (projected.x * 0.5 + 0.5) * window.innerWidth;
+      const y = (-projected.y * 0.5 + 0.5) * window.innerHeight;
+
+      const el = document.createElement('div');
+      el.className = `floating-gain ${colorClass} ${sizeClass}`;
+      el.style.left = `${Math.max(48, Math.min(window.innerWidth - 48, x))}px`;
+      el.style.top = `${Math.max(48, Math.min(window.innerHeight - 48, y))}px`;
+      el.textContent = text;
+      ui.floatingLayer.appendChild(el);
+
+      setTimeout(() => {
+        el.remove();
+      }, 1150);
+    }
+
+    function updateReceiverBoard() {
+      if (!receiverDisplayCtx || !receiverDisplayTexture) return;
+      const ctx = receiverDisplayCtx;
+      ctx.clearRect(0, 0, 512, 160);
+
+      ctx.fillStyle = '#071324';
+      ctx.fillRect(0, 0, 512, 160);
+
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(6, 6, 500, 148);
+
+      ctx.fillStyle = '#67e8f9';
+      ctx.font = 'bold 24px Inter, sans-serif';
+      ctx.fillText('КРИО-ПРИЁМНИК • ТАРИФ:', 28, 48);
+
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 34px Inter, sans-serif';
+      ctx.fillText(`${getPricePerKg().toFixed(1)} ₸ / КГ`, 340, 50);
+
+      const bucket = getCurrentBucket();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 26px Inter, sans-serif';
+      ctx.fillText(`В БАКЕ: ${state.snowInBucket.toFixed(1)} / ${bucket.capacity} КГ`, 28, 106);
+
+      ctx.fillStyle = state.snowInBucket > 0 ? '#4ade80' : '#94a3b8';
+      ctx.font = 'bold 22px Inter, sans-serif';
+      ctx.fillText(
+        state.snowInBucket > 0 ? 'ПРИЁМ АКТИВЕН — СДАЧА ИДЁТ' : 'ПРИНЕСИТЕ ХРОНО-СНЕГ',
+        28,
+        138
+      );
+
+      receiverDisplayTexture.needsUpdate = true;
+    }
+
+    function updateHUD() {
+      const bucket = getCurrentBucket();
+      const pctBucket = Math.min(100, Math.max(0, (state.snowInBucket / Math.max(0.001, bucket.capacity)) * 100));
+      const clearedRatio = state.initialWaveSnowKg > 0
+        ? Math.min(1, Math.max(0, (state.initialWaveSnowKg - state.currentWaveRemainingKg) / state.initialWaveSnowKg))
+        : 0;
+      const clearPct = Math.round(clearedRatio * 100);
+
+      ui.hudMoney.textContent = formatMoney(state.money);
+      ui.shopMoney.textContent = formatMoney(state.money);
+      ui.hudBucketName.textContent = bucket.name;
+      ui.hudSnowText.textContent = `${state.snowInBucket.toFixed(1)} / ${bucket.capacity} кг`;
+      ui.hudSnowBar.style.width = `${pctBucket.toFixed(1)}%`;
+      ui.hudRate.textContent = `${getPricePerKg().toFixed(1)} ₸/кг`;
+      ui.hudWave.textContent = `${state.wave}`;
+
+      const loc = getCurrentLocationConfig();
+      const locIconEl = document.getElementById('hud-loc-icon');
+      const locNameEl = document.getElementById('hud-loc-name');
+      if (locIconEl) locIconEl.textContent = loc.icon;
+      if (locNameEl) locNameEl.textContent = loc.name;
+
+      const phase = STORY_PHASES[state.currentPhaseIndex] || STORY_PHASES[STORY_PHASES.length - 1];
+      if (ui.hudPhaseTitle) ui.hudPhaseTitle.textContent = phase.title;
+      if (ui.hudPhaseGoal) ui.hudPhaseGoal.textContent = phase.goal;
+
+      ui.hudClearBar.style.width = `${clearPct}%`;
+      ui.hudClearPct.textContent = `${clearPct}%`;
+
+      updateReceiverBoard();
+    }
+
+    function applyEquipmentVisuals() {
+      const shovel = getCurrentShovel();
+      const bucket = getCurrentBucket();
+
+      shovelPivot.scale.setScalar(shovel.scale);
+      shovelHandleMesh.material.color.setHex(shovel.color);
+      shovelBladeMesh.material.color.setHex(shovel.bladeColor);
+
+      bucketMesh.scale.set(bucket.radius / 0.34, bucket.height / 0.42, bucket.radius / 0.34);
+      bucketMesh.material.color.setHex(bucket.color);
+      bucketSnowMesh.scale.set(bucket.radius / 0.34, bucket.height / 0.42, bucket.radius / 0.34);
+
+      const fillRatio = Math.min(1, Math.max(0, state.snowInBucket / Math.max(0.001, bucket.capacity)));
+      bucketSnowMesh.visible = fillRatio > 0.02;
+      bucketSnowMesh.scale.y = Math.max(0.05, fillRatio) * (bucket.height / 0.42);
+      bucketSnowMesh.position.y = -0.2 + (Math.max(0.05, fillRatio) * 0.2) * (bucket.height / 0.42);
+    }
+
+    // --- СУГРОБЫ И ПАДАЮЩИЙ СНЕГ ---
+    function createSnowMound(x, z, snowKg) {
+      const group = new THREE.Group();
+      group.position.set(x, 0, z);
+
+      const moundMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.08,
+        roughness: 0.58,
+        metalness: 0.05
+      });
+
+      const mainDome = new THREE.Mesh(new THREE.SphereGeometry(1.35, 16, 12), moundMat);
+      mainDome.scale.set(1.18, 0.62, 1.05);
+      mainDome.position.y = 0.22;
+      mainDome.castShadow = true;
+      mainDome.receiveShadow = true;
+      group.add(mainDome);
+
+      const sideDome = new THREE.Mesh(new THREE.SphereGeometry(0.88, 12, 10), moundMat);
+      sideDome.scale.set(1.1, 0.55, 0.95);
+      sideDome.position.set(0.65, 0.14, 0.35);
+      sideDome.castShadow = true;
+      sideDome.receiveShadow = true;
+      group.add(sideDome);
+
+      scene.add(group);
+
+      return {
+        group,
+        x,
+        z,
+        snowKg,
+        maxSnowKg: snowKg,
+        hitFlash: 0
+      };
+    }
+
+    function clearAllMounds() {
+      for (const m of snowMounds) {
+        scene.remove(m.group);
+      }
+      snowMounds.length = 0;
+    }
+
+    function findValidMoundSpot() {
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 3.6 + Math.random() * (CONFIG.arenaRadius - 5.6);
+        const x = Math.cos(angle) * dist;
+        const z = Math.sin(angle) * dist;
+
+        const distReceiver = Math.hypot(x - CONFIG.receiverPos.x, z - CONFIG.receiverPos.z);
+        if (distReceiver < CONFIG.receiverRadius + 1.8) continue;
+
+        const distStart = Math.hypot(x, z - 6);
+        if (distStart < 2.8) continue;
+
+        let blocked = false;
+        for (const obs of obstacles) {
+          if (Math.hypot(x - obs.x, z - obs.z) < obs.radius + 1.45) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+
+        for (const m of snowMounds) {
+          if (Math.hypot(x - m.x, z - m.z) < 1.85) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+
+        return { x, z };
+      }
+      return null;
+    }
+
+    function populateWaveMounds(waveNum) {
+      clearAllMounds();
+      const loc = getCurrentLocationConfig();
+      const count = loc.moundCount + (waveNum - 1) * 10;
+      const baseKg = loc.moundBaseKg + (waveNum - 1) * 10;
+      let totalKg = 0;
+
+      for (let i = 0; i < count; i++) {
+        const spot = findValidMoundSpot();
+        if (!spot) break;
+        const kg = Number((baseKg * (0.85 + Math.random() * 0.55)).toFixed(1));
+        const mound = createSnowMound(spot.x, spot.z, kg);
+        const scaleFactor = 0.8 + Math.min(1.05, (kg / 55) * 0.65);
+        mound.group.scale.setScalar(scaleFactor);
+        snowMounds.push(mound);
+        totalKg += kg;
+      }
+
+      state.initialWaveSnowKg = Math.max(1, totalKg);
+      state.currentWaveRemainingKg = totalKg;
+    }
+
+    function buildFallingSnow() {
+      const flakeCount = 1400;
+      const positions = new Float32Array(flakeCount * 3);
+      for (let i = 0; i < flakeCount; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 110;
+        positions[i * 3 + 1] = Math.random() * 28;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 110;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0xffffff,
+        size: 0.34,
+        transparent: true,
+        opacity: 0.88
+      });
+      const points = new THREE.Points(geo, mat);
+      scene.add(points);
+      snowParticles.push(points);
+    }
+
+    // --- УПРАВЛЕНИЕ И ИГРОВАЯ ЛОГИКА ---
+    const keys = new Set();
+
+    function findNearestMound() {
+      const shovel = getCurrentShovel();
+      const maxReach = shovel.reach + getMagnetBonus();
+      let best = null;
+      let bestDist = Infinity;
+
+      for (const m of snowMounds) {
+        if (m.snowKg <= 0.05) continue;
+        const dist = Math.hypot(playerGroup.position.x - m.x, playerGroup.position.z - m.z);
+        if (dist <= maxReach && dist < bestDist) {
+          best = m;
+          bestDist = dist;
+        }
+      }
+      return best;
+    }
+
+    function triggerDig() {
+      if (!state.started || state.shopOpen || state.loreOpen) return;
+      if (state.digCooldownTimer > 0) return;
+
+      const shovel = getCurrentShovel();
+      const bucket = getCurrentBucket();
+      state.digCooldownTimer = shovel.cooldown;
+      state.digAnimTimer = 0.26;
+      SoundFX.playDig();
+
+      const target = findNearestMound();
+      if (target) {
+        // Поворачиваем персонажа к сугробу
+        const angleToMound = Math.atan2(target.x - playerGroup.position.x, target.z - playerGroup.position.z);
+        playerGroup.rotation.y = angleToMound;
+
+        const freeSpace = Math.max(0, bucket.capacity - state.snowInBucket);
+        if (freeSpace <= 0.01) {
+          showToast('Контейнер полон! Отнесите Хроно-Снег в Крио-Приёмник.');
+          return;
+        }
+
+        const scooped = Math.min(target.snowKg, shovel.scoopKg, freeSpace);
+        target.snowKg = Number(Math.max(0, target.snowKg - scooped).toFixed(2));
+        state.currentWaveRemainingKg = Math.max(0, state.currentWaveRemainingKg - scooped);
+        state.snowInBucket = Number(Math.min(bucket.capacity, state.snowInBucket + scooped).toFixed(2));
+        target.hitFlash = 1.0;
+
+        spawnFloatingText(
+          `+${scooped.toFixed(1)} кг`,
+          new THREE.Vector3(target.x, 1.35, target.z),
+          'text-cyan-200',
+          'text-sm sm:text-base'
+        );
+
+        if (target.snowKg <= 0.05) {
+          scene.remove(target.group);
+          const idx = snowMounds.indexOf(target);
+          if (idx !== -1) snowMounds.splice(idx, 1);
+        } else {
+          const ratio = Math.max(0.28, target.snowKg / Math.max(1, target.maxSnowKg));
+          const baseScale = 0.72 + Math.min(0.85, (target.maxSnowKg / 40) * 0.55);
+          target.group.scale.setScalar(baseScale * (0.45 + ratio * 0.55));
+        }
+
+        applyEquipmentVisuals();
+        updateHUD();
+        checkWaveProgress();
+      } else {
+        ui.contextPromptText.textContent = 'Подойдите ближе к сугробу, чтобы зачерпнуть Хроно-Снег';
+      }
+    }
+
+    function deliverSnowBatch(kgAmount) {
+      if (kgAmount <= 0.001) return;
+      const actualKg = Math.min(kgAmount, state.snowInBucket);
+      if (actualKg <= 0.001) return;
+
+      const rate = getPricePerKg();
+      const earned = actualKg * rate;
+      state.snowInBucket = Number(Math.max(0, state.snowInBucket - actualKg).toFixed(2));
+      state.money = Number((state.money + earned).toFixed(2));
+      state.totalDeliveredKg = Number((state.totalDeliveredKg + actualKg).toFixed(2));
+      state.deliveredByLocation[state.currentLocation] = Number(
+        ((state.deliveredByLocation[state.currentLocation] || 0) + actualKg).toFixed(2)
+      );
+
+      SoundFX.playTransferTick();
+      spawnFloatingText(
+        `+${formatMoney(earned)}`,
+        new THREE.Vector3(CONFIG.receiverPos.x, 2.7, CONFIG.receiverPos.z),
+        'text-amber-300',
+        'text-base sm:text-xl'
+      );
+
+      applyEquipmentVisuals();
+      checkStoryProgression();
+      updateHUD();
+    }
+
+    function checkStoryProgression() {
+      while (state.currentPhaseIndex < STORY_PHASES.length) {
+        const phase = STORY_PHASES[state.currentPhaseIndex];
+        if (!phase.check(state)) break;
+
+        if (phase.locationId && !state.unlockedLocations.includes(phase.locationId)) {
+          state.unlockedLocations.push(phase.locationId);
+          updateLocationButtonsUI();
+        }
+        state.currentPhaseIndex++;
+        SoundFX.playWaveFanfare();
+        appendRadioLog(`Выполнен ${phase.title}!`);
+
+        const nextPhase = STORY_PHASES[state.currentPhaseIndex];
+        if (nextPhase) {
+          appendRadioLog(nextPhase.radio);
+          showToast(`${phase.title} выполнен! ${nextPhase.goal}`, 4.2);
+        } else {
+          showToast(`Все сюжетные этапы пройдены! Продолжайте убирать снег.`, 4.2);
+        }
+      }
+    }
+
+    function checkWaveProgress() {
+      const clearedRatio = state.initialWaveSnowKg > 0
+        ? (state.initialWaveSnowKg - state.currentWaveRemainingKg) / state.initialWaveSnowKg
+        : 1;
+
+      if (clearedRatio >= CONFIG.waveClearThreshold || snowMounds.length <= 2) {
+        state.wave += 1;
+        SoundFX.playWaveFanfare();
+        populateWaveMounds(state.wave);
+        appendRadioLog(`Волна ${state.wave}: новая аномалия Хроно-Снега накрыла локацию.`);
+        showToast(`Локация расчищена! Началась волна ${state.wave}!`, 3.6);
+        updateHUD();
+      }
+    }
+
+    // --- МАГАЗИН УЛУЧШЕНИЙ ---
+    function renderShop() {
+      ui.shopMoney.textContent = formatMoney(state.money);
+
+      // 1. Лопаты
+      const shovelsEl = document.getElementById('shop-shovels');
+      shovelsEl.innerHTML = '';
+      SHOVELS.forEach(sh => {
+        const owned = state.ownedShovels.includes(sh.id);
+        const equipped = state.equippedShovel === sh.id;
+        const canAfford = state.money >= sh.price;
+
+        const card = document.createElement('div');
+        card.className = `glass-light rounded-2xl p-4 flex flex-col justify-between border ${
+          equipped ? 'border-cyan-300 bg-cyan-500/15' : 'border-sky-200/20'
+        }`;
+        card.innerHTML = `
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-1.5">
+              <div class="font-extrabold text-sm sm:text-base text-white">${sh.name}</div>
+              <span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-cyan-400/20 text-cyan-200 whitespace-nowrap">
+                ${sh.scoopKg} кг/взмах
+              </span>
+            </div>
+            <p class="text-xs text-sky-100/75 mb-3">${sh.desc}</p>
+          </div>
+          <button class="w-full py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+            equipped
+              ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-300/40 cursor-default'
+              : owned
+              ? 'bg-sky-500/30 hover:bg-sky-500/45 text-white border border-sky-300/40'
+              : canAfford
+              ? 'btn-primary-cryo text-white'
+              : 'bg-slate-800/70 text-slate-400 border border-slate-700 cursor-not-allowed'
+          }">
+            ${equipped ? '✓ В руках' : owned ? 'Взять в руки' : `Купить за ${formatMoney(sh.price)}`}
+          </button>
+        `;
+
+        const btn = card.querySelector('button');
+        btn.addEventListener('click', () => {
+          if (equipped) return;
+          if (owned) {
+            state.equippedShovel = sh.id;
+            SoundFX.playBuy();
+            applyEquipmentVisuals();
+            renderShop();
+            updateHUD();
+            saveProgressToStorage();
+          } else if (state.money >= sh.price) {
+            state.money = Number((state.money - sh.price).toFixed(2));
+            state.ownedShovels.push(sh.id);
+            state.equippedShovel = sh.id;
+            SoundFX.playBuy();
+            applyEquipmentVisuals();
+            checkStoryProgression();
+            renderShop();
+            updateHUD();
+            saveProgressToStorage();
+            showToast(`Куплено: ${sh.name}!`);
+          }
+        });
+
+        shovelsEl.appendChild(card);
+      });
+
+      // 2. Вёдра / Контейнеры
+      const bucketsEl = document.getElementById('shop-buckets');
+      bucketsEl.innerHTML = '';
+      BUCKETS.forEach(bk => {
+        const owned = state.ownedBuckets.includes(bk.id);
+        const equipped = state.equippedBucket === bk.id;
+        const canAfford = state.money >= bk.price;
+
+        const card = document.createElement('div');
+        card.className = `glass-light rounded-2xl p-4 flex flex-col justify-between border ${
+          equipped ? 'border-sky-300 bg-sky-500/15' : 'border-sky-200/20'
+        }`;
+        card.innerHTML = `
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-1.5">
+              <div class="font-extrabold text-sm text-white">${bk.name}</div>
+              <span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-sky-400/20 text-sky-200 whitespace-nowrap">
+                ${bk.capacity} кг
+              </span>
+            </div>
+            <p class="text-xs text-sky-100/75 mb-3">${bk.desc}</p>
+          </div>
+          <button class="w-full py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
+            equipped
+              ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-300/40 cursor-default'
+              : owned
+              ? 'bg-sky-500/30 hover:bg-sky-500/45 text-white border border-sky-300/40'
+              : canAfford
+              ? 'btn-primary-cryo text-white'
+              : 'bg-slate-800/70 text-slate-400 border border-slate-700 cursor-not-allowed'
+          }">
+            ${equipped ? '✓ Надет' : owned ? 'Надеть' : `Купить за ${formatMoney(bk.price)}`}
+          </button>
+        `;
+
+        const btn = card.querySelector('button');
+        btn.addEventListener('click', () => {
+          if (equipped) return;
+          if (owned) {
+            state.equippedBucket = bk.id;
+            state.snowInBucket = Math.min(state.snowInBucket, bk.capacity);
+            SoundFX.playBuy();
+            applyEquipmentVisuals();
+            renderShop();
+            updateHUD();
+            saveProgressToStorage();
+          } else if (state.money >= bk.price) {
+            state.money = Number((state.money - bk.price).toFixed(2));
+            state.ownedBuckets.push(bk.id);
+            state.equippedBucket = bk.id;
+            SoundFX.playBuy();
+            applyEquipmentVisuals();
+            checkStoryProgression();
+            renderShop();
+            updateHUD();
+            saveProgressToStorage();
+            showToast(`Новый контейнер: ${bk.name}!`);
+          }
+        });
+
+        bucketsEl.appendChild(card);
+      });
+
+      // 3. Снегоуборочные машины
+      const machinesEl = document.getElementById('shop-machines');
+      machinesEl.innerHTML = '';
+      MACHINES.forEach(mc => {
+        const owned = state.ownedMachines.includes(mc.id);
+        const canAfford = state.money >= mc.price;
+
+        const card = document.createElement('div');
+        card.className = `glass-light rounded-2xl p-4 flex flex-col justify-between border ${
+          owned ? 'border-emerald-300 bg-emerald-500/15' : 'border-sky-200/20'
+        }`;
+        card.innerHTML = `
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-1.5">
+              <div class="font-extrabold text-sm sm:text-base text-white">${mc.name}</div>
+              <span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-emerald-400/20 text-emerald-200 whitespace-nowrap">
+                ~${mc.harvestKgPerSec} кг/с
+              </span>
+            </div>
+            <p class="text-xs text-sky-100/75 mb-3">${mc.desc}</p>
+          </div>
+          <button class="w-full py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+            owned
+              ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-300/40 cursor-default'
+              : canAfford
+              ? 'btn-primary-cryo text-white'
+              : 'bg-slate-800/70 text-slate-400 border border-slate-700 cursor-not-allowed'
+          }">
+            ${owned ? '✓ В парке (работает)' : `Купить за ${formatMoney(mc.price)}`}
+          </button>
+        `;
+
+        const btn = card.querySelector('button');
+        btn.addEventListener('click', () => {
+          if (owned || state.money < mc.price) return;
+          state.money = Number((state.money - mc.price).toFixed(2));
+          state.ownedMachines.push(mc.id);
+          SoundFX.playBuy();
+          rebuildMachineEntities();
+          checkStoryProgression();
+          renderShop();
+          updateHUD();
+          saveProgressToStorage();
+          appendRadioLog(`В парк добавлена машина «${mc.name}» — теперь она помогает убирать снег!`);
+          showToast(`Машина «${mc.name}» выехала на участок!`, 4.0);
+        });
+
+        machinesEl.appendChild(card);
+      });
+
+      // 4. Прокачка характеристик
+      const upgradesEl = document.getElementById('shop-upgrades');
+      if (upgradesEl) {
+        upgradesEl.innerHTML = '';
+        UPGRADES.forEach(upg => {
+          const lvl = state.upgradeLevels[upg.id] || 0;
+          const isMax = lvl >= upg.maxLevel;
+          const cost = getUpgradeCost(upg);
+          const canAfford = !isMax && state.money >= cost;
+
+          const card = document.createElement('div');
+          card.className = 'glass-light rounded-2xl p-4 flex flex-col justify-between border border-sky-200/20';
+          card.innerHTML = `
+            <div>
+              <div class="flex items-start justify-between gap-2 mb-1.5">
+                <div class="font-extrabold text-sm sm:text-base text-white">${upg.name}</div>
+                <span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-amber-400/20 text-amber-200 whitespace-nowrap">
+                  Ур. ${lvl}/${upg.maxLevel}
+                </span>
+              </div>
+              <p class="text-xs text-sky-100/75 mb-1.5">${upg.desc}</p>
+              <div class="text-xs font-semibold text-cyan-200 mb-3">Бонус за уровень: ${upg.unitLabel}</div>
+            </div>
+            <button class="w-full py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+              isMax
+                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-300/35 cursor-default'
+                : canAfford
+                ? 'btn-primary-cryo text-white'
+                : 'bg-slate-800/70 text-slate-400 border border-slate-700 cursor-not-allowed'
+            }">
+              ${isMax ? '✓ Максимум' : `Улучшить за ${formatMoney(cost)}`}
+            </button>
+          `;
+
+          const btn = card.querySelector('button');
+          btn.addEventListener('click', () => {
+            if (isMax || state.money < cost) return;
+            state.money = Number((state.money - cost).toFixed(2));
+            state.upgradeLevels[upg.id] = lvl + 1;
+            SoundFX.playBuy();
+            checkStoryProgression();
+            renderShop();
+            updateHUD();
+            saveProgressToStorage();
+            showToast(`${upg.name} улучшен до ур. ${lvl + 1}!`);
+          });
+
+          upgradesEl.appendChild(card);
+        });
+      }
+    }
+
+    function openShop() {
+      if (state.loreOpen) closeLore();
+      state.shopOpen = true;
+      keys.clear();
+      state.isDraggingCamera = false;
+      renderShop();
+      ui.shopModal.classList.remove('hidden');
+    }
+
+    function closeShop() {
+      state.shopOpen = false;
+      ui.shopModal.classList.add('hidden');
+    }
+
+    function renderLoreModal() {
+      ui.lorePhasesList.innerHTML = STORY_PHASES.map((ph, idx) => {
+        const done = idx < state.currentPhaseIndex;
+        const active = idx === state.currentPhaseIndex;
+        return `
+          <div class="flex items-start justify-between gap-2 p-2.5 rounded-xl ${
+            done ? 'bg-emerald-500/15 border border-emerald-300/25' : active ? 'bg-cyan-500/15 border border-cyan-300/30' : 'bg-white/5'
+          }">
+            <div>
+              <div class="font-bold text-white">${done ? '✅' : active ? '🎯' : '⏳'} ${ph.title}</div>
+              <div class="text-xs text-sky-100/80">${ph.goal}</div>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300 whitespace-nowrap">+${ph.bonus} ₸</span>
+          </div>
+        `;
+      }).join('');
+
+      ui.loreRadioLog.innerHTML = state.radioLogs.length
+        ? state.radioLogs.map(entry => `
+            <div class="p-2 rounded-xl bg-white/5 border border-sky-200/10">
+              <span class="text-[11px] font-mono text-cyan-300 mr-1.5">[${entry.time}]</span>
+              <span>${entry.text}</span>
+            </div>
+          `).join('')
+        : '<div class="text-xs text-sky-200/60">Сообщений пока нет.</div>';
+    }
+
+    function openLore() {
+      if (state.shopOpen) closeShop();
+      state.loreOpen = true;
+      renderLoreModal();
+      ui.loreModal.classList.remove('hidden');
+    }
+
+    function closeLore() {
+      state.loreOpen = false;
+      ui.loreModal.classList.add('hidden');
+    }
+
+    function enterPrologue() {
+      state.started = false;
+      state.prologueStep = 0;
+      closeShop();
+      closeLore();
+      ui.hudTop.classList.add('hidden');
+      ui.hudBottom.classList.add('hidden');
+      ui.storyModal.classList.remove('hidden');
+      renderPrologueFrame();
+      SoundFX.playStoryBlip();
+    }
+
+    function startGameplayFromStory() {
+      if (state.started) return;
+      state.started = true;
+      state.prologueStep = 0;
+      ui.storyModal.classList.add('hidden');
+      ui.hudTop.classList.remove('hidden');
+      ui.hudBottom.classList.remove('hidden');
+      keys.clear();
+      state.isDraggingCamera = false;
+      updateLocationButtonsUI();
+      if (state.radioLogs.length === 0) {
+        appendRadioLog(STORY_PHASES[0].radio);
+      }
+      updateHUD();
+      saveProgressToStorage();
+      SoundFX.ensureContext();
+      SoundFX.playBuy();
+      showToast('Смена началась! Копайте снег и несите его в светящийся Крио-Приёмник.', 3.8);
+    }
+
+    // --- ПРИВЯЗКА СОБЫТИЙ UI И УПРАВЛЕНИЯ ---
+    document.getElementById('btn-start-game').addEventListener('click', startGameplayFromStory);
+    document.getElementById('btn-skip-story').addEventListener('click', startGameplayFromStory);
+    document.getElementById('btn-reset-progress').addEventListener('click', resetAllProgress);
+    document.querySelectorAll('#location-switcher .loc-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!state.started || state.shopOpen || state.loreOpen) return;
+        const locId = btn.getAttribute('data-loc');
+        switchLocation(locId);
+      });
+    });
+
+    ui.btnStoryPrev.addEventListener('click', () => {
+      if (state.prologueStep > 0) {
+        state.prologueStep -= 1;
+        renderPrologueFrame();
+        SoundFX.playStoryBlip();
+      }
+    });
+
+    ui.btnStoryNext.addEventListener('click', () => {
+      if (state.prologueStep < PROLOGUE_FRAMES.length - 1) {
+        state.prologueStep += 1;
+        renderPrologueFrame();
+        SoundFX.playStoryBlip();
+      }
+    });
+
+    document.getElementById('btn-open-shop').addEventListener('click', openShop);
+    document.getElementById('btn-close-shop').addEventListener('click', closeShop);
+
+    document.getElementById('btn-open-lore').addEventListener('click', openLore);
+    document.getElementById('btn-close-lore').addEventListener('click', closeLore);
+    document.getElementById('btn-lore-ok').addEventListener('click', closeLore);
+    document.getElementById('btn-replay-prologue').addEventListener('click', enterPrologue);
+
+    document.getElementById('btn-dig-action').addEventListener('click', () => {
+      SoundFX.ensureContext();
+      triggerDig();
+    });
+
+    document.getElementById('btn-toggle-sound').addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      ui.soundIcon.textContent = state.soundEnabled ? '🔊' : '🔇';
+      if (ui.soundLabel) {
+        ui.soundLabel.textContent = state.soundEnabled ? 'Звук' : 'Тихо';
+      }
+      if (state.soundEnabled) {
+        SoundFX.ensureContext();
+        SoundFX.playStoryBlip();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      const code = e.code;
+
+      if (!state.started) {
+        if (code === 'ArrowRight' || code === 'KeyD') {
+          e.preventDefault();
+          if (state.prologueStep < PROLOGUE_FRAMES.length - 1) {
+            state.prologueStep += 1;
+            renderPrologueFrame();
+            SoundFX.playStoryBlip();
+          }
+        } else if (code === 'ArrowLeft' || code === 'KeyA') {
+          e.preventDefault();
+          if (state.prologueStep > 0) {
+            state.prologueStep -= 1;
+            renderPrologueFrame();
+            SoundFX.playStoryBlip();
+          }
+        } else if (code === 'Space' || code === 'Enter') {
+          e.preventDefault();
+          if (state.prologueStep < PROLOGUE_FRAMES.length - 1) {
+            state.prologueStep += 1;
+            renderPrologueFrame();
+            SoundFX.playStoryBlip();
+          } else {
+            startGameplayFromStory();
+          }
+        }
+        return;
+      }
+
+      if (code === 'Tab' || code === 'KeyB') {
+        e.preventDefault();
+        if (state.loreOpen) return;
+        if (state.shopOpen) closeShop();
+        else openShop();
+        return;
+      }
+
+      if (code === 'Escape') {
+        if (state.shopOpen) closeShop();
+        if (state.loreOpen) closeLore();
+        return;
+      }
+
+      if (state.shopOpen || state.loreOpen) return;
+
+      if (code === 'Space' || code === 'KeyF') {
+        e.preventDefault();
+        triggerDig();
+        return;
+      }
+
+      if (code === 'KeyE') {
+        e.preventDefault();
+        const distReceiver = Math.hypot(
+          playerGroup.position.x - CONFIG.receiverPos.x,
+          playerGroup.position.z - CONFIG.receiverPos.z
+        );
+        if (distReceiver <= CONFIG.receiverRadius + 2.0 && state.snowInBucket > 0) {
+          deliverSnowBatch(state.snowInBucket);
+        } else {
+          triggerDig();
+        }
+        return;
+      }
+
+      keys.add(code);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys.delete(e.code);
+    });
+
+    // Гарантируем сохранение прогресса при закрытии/перезагрузке вкладки или уходе со страницы
+    window.addEventListener('beforeunload', () => {
+      saveProgressToStorage();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        saveProgressToStorage();
+      }
+    });
+
+    // Вращение камеры мышью и копание по клику
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!state.started || state.shopOpen || state.loreOpen) return;
+      SoundFX.ensureContext();
+      state.isDraggingCamera = true;
+      state.lastPointerX = e.clientX;
+      state.lastPointerY = e.clientY;
+      state.pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!state.isDraggingCamera) return;
+      const dx = e.clientX - state.lastPointerX;
+      const dy = e.clientY - state.lastPointerY;
+      state.lastPointerX = e.clientX;
+      state.lastPointerY = e.clientY;
+
+      state.cameraYaw -= dx * 0.0065;
+      state.cameraPitch = Math.max(0.22, Math.min(1.18, state.cameraPitch + dy * 0.0055));
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (!state.isDraggingCamera) return;
+      state.isDraggingCamera = false;
+      const movedDist = Math.hypot(
+        e.clientX - state.pointerDownPos.x,
+        e.clientY - state.pointerDownPos.y
+      );
+      if (movedDist < 7 && e.button === 0 && state.started && !state.shopOpen && !state.loreOpen) {
+        triggerDig();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    });
+
+    // --- ОБНОВЛЕНИЕ ФИЗИКИ, АНИМАЦИЙ И КАМЕРЫ ---
+    function resolveCollisions(pos, entityRadius = 0.65) {
+      const rFromCenter = Math.hypot(pos.x, pos.z);
+      const maxR = CONFIG.arenaRadius - entityRadius;
+      if (rFromCenter > maxR) {
+        const scale = maxR / rFromCenter;
+        pos.x *= scale;
+        pos.z *= scale;
+      }
+
+      for (const obs of obstacles) {
+        const dx = pos.x - obs.x;
+        const dz = pos.z - obs.z;
+        const dist = Math.hypot(dx, dz);
+        const minDist = obs.radius + entityRadius;
+        if (dist < minDist && dist > 0.0001) {
+          const push = (minDist - dist) / dist;
+          pos.x += dx * push;
+          pos.z += dz * push;
+        }
+      }
+    }
+
+    function updatePlayerAndGameplay(dt, timeSec) {
+      if (state.digCooldownTimer > 0) {
+        state.digCooldownTimer = Math.max(0, state.digCooldownTimer - dt);
+      }
+
+      if (state.toastTimer > 0) {
+        state.toastTimer = Math.max(0, state.toastTimer - dt);
+        if (state.toastTimer === 0 && ui.eventToast) {
+          ui.eventToast.classList.add('hidden');
+        }
+      }
+
+      // Движение персонажа относительно горизонтального направления камеры
+      let moveForward = 0;
+      let moveRight = 0;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) moveForward += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) moveForward -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) moveRight += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) moveRight -= 1;
+
+      const isMoving = moveForward !== 0 || moveRight !== 0;
+      if (isMoving) {
+        const len = Math.hypot(moveForward, moveRight);
+        moveForward /= len;
+        moveRight /= len;
+
+        // Вектор взгляда камеры на плоскость XZ
+        const forwardX = -Math.sin(state.cameraYaw);
+        const forwardZ = -Math.cos(state.cameraYaw);
+        const rightX = Math.cos(state.cameraYaw);
+        const rightZ = -Math.sin(state.cameraYaw);
+
+        const dirX = forwardX * moveForward + rightX * moveRight;
+        const dirZ = forwardZ * moveForward + rightZ * moveRight;
+
+        const speed = getMoveSpeed();
+        playerGroup.position.x += dirX * speed * dt;
+        playerGroup.position.z += dirZ * speed * dt;
+        resolveCollisions(playerGroup.position, 0.65);
+
+        const targetYaw = Math.atan2(dirX, dirZ);
+        let diff = targetYaw - playerGroup.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        playerGroup.rotation.y += diff * Math.min(1, dt * 14);
+
+        // Анимация ходьбы и звук шагов по снегу
+        const walkCycle = timeSec * (8.5 + getMoveSpeed() * 0.35);
+        leftLegMesh.rotation.x = Math.sin(walkCycle) * 0.65;
+        rightLegMesh.rotation.x = -Math.sin(walkCycle) * 0.65;
+        leftArmMesh.rotation.x = -Math.sin(walkCycle) * 0.45;
+        bodyPivot.position.y = Math.abs(Math.cos(walkCycle)) * 0.08;
+
+        state.footstepTimer -= dt;
+        if (state.footstepTimer <= 0) {
+          state.footstepTimer = Math.max(0.2, 0.34 - (getMoveSpeed() - 7.6) * 0.012);
+          SoundFX.playFootstep();
+        }
+      } else {
+        leftLegMesh.rotation.x *= 0.8;
+        rightLegMesh.rotation.x *= 0.8;
+        leftArmMesh.rotation.x *= 0.8;
+        bodyPivot.position.y *= 0.85;
+      }
+
+      // Анимация взмаха лопатой
+      if (state.digAnimTimer > 0) {
+        state.digAnimTimer = Math.max(0, state.digAnimTimer - dt);
+        const p = 1 - state.digAnimTimer / 0.26;
+        const swing = Math.sin(p * Math.PI);
+        shovelPivot.rotation.x = -swing * 1.15;
+        shovelPivot.rotation.z = -swing * 0.35;
+      } else {
+        shovelPivot.rotation.x *= 0.8;
+        shovelPivot.rotation.z *= 0.8;
+      }
+
+      // Подсветка ближайшего доступного сугроба
+      const nearestMound = findNearestMound();
+      if (nearestMound) {
+        targetIndicatorRing.visible = true;
+        targetIndicatorRing.position.set(nearestMound.x, 0.07, nearestMound.z);
+        const pulse = 1 + Math.sin(timeSec * 6) * 0.07;
+        targetIndicatorRing.scale.setScalar(pulse);
+      } else {
+        targetIndicatorRing.visible = false;
+      }
+
+      // Сдача снега при нахождении в зоне Крио-Приёмника
+      const distReceiver = Math.hypot(
+        playerGroup.position.x - CONFIG.receiverPos.x,
+        playerGroup.position.z - CONFIG.receiverPos.z
+      );
+      const inReceiverZone = distReceiver <= CONFIG.receiverRadius;
+
+      if (inReceiverZone && state.snowInBucket > 0.01) {
+        const transferSpeedKgPerSec = Math.max(18, getCurrentBucket().capacity * 1.45);
+        deliverSnowBatch(transferSpeedKgPerSec * dt);
+      }
+
+      // Обновление контекстной подсказки внизу экрана
+      const bucket = getCurrentBucket();
+      if (inReceiverZone) {
+        if (state.snowInBucket > 0) {
+          ui.contextPromptText.textContent = `Крио-Приёмник переводит снег в деньги! Тариф: ${getPricePerKg().toFixed(1)} ₸/кг`;
+        } else {
+          ui.contextPromptText.textContent = `Вы у Крио-Приёмника. Идите к сугробам, чтобы набрать снег в «${bucket.name}»`;
+        }
+      } else if (state.snowInBucket >= bucket.capacity * 0.99) {
+        ui.contextPromptText.textContent = `Контейнер полон (${bucket.capacity} кг)! Несите снег в светящуюся зону Крио-Приёмника`;
+      } else if (nearestMound) {
+        ui.contextPromptText.textContent = `Сугроб рядом (${nearestMound.snowKg.toFixed(1)} кг). Нажмите ЛКМ, Пробел или кнопку «Копать»`;
+      } else {
+        ui.contextPromptText.textContent = `Идите к белым сугробам и копайте Хроно-Снег (WASD / Стрелки — бег, TAB — магазин)`;
+      }
+
+      // Плавное появление новых сугробов, если их стало мало
+      state.respawnTimer += dt;
+      const desiredCount = CONFIG.initialMounds + (state.wave - 1) * 8;
+      if (state.respawnTimer >= 1.6 && snowMounds.length < desiredCount) {
+        state.respawnTimer = 0;
+        for (let k = 0; k < 2 && snowMounds.length < desiredCount; k++) {
+          const spot = findValidMoundSpot();
+          if (!spot) break;
+          const loc = getCurrentLocationConfig();
+          const kg = Number(((loc.moundBaseKg * 0.75 + (state.wave - 1) * 7) * (0.85 + Math.random() * 0.45)).toFixed(1));
+          const m = createSnowMound(spot.x, spot.z, kg);
+          const scaleFactor = 0.8 + Math.min(1.05, (kg / 55) * 0.65);
+          m.group.scale.setScalar(scaleFactor);
+          snowMounds.push(m);
+          state.currentWaveRemainingKg += kg;
+        }
+        updateHUD();
+      }
+
+      // Плавное следование камеры от 3-го лица
+      const horizDist = Math.cos(state.cameraPitch) * state.cameraDistance;
+      const vertDist = Math.sin(state.cameraPitch) * state.cameraDistance;
+      const desiredCamX = playerGroup.position.x + Math.sin(state.cameraYaw) * horizDist;
+      const desiredCamZ = playerGroup.position.z + Math.cos(state.cameraYaw) * horizDist;
+      const desiredCamY = Math.max(1.8, vertDist);
+
+      camera.position.lerp(new THREE.Vector3(desiredCamX, desiredCamY, desiredCamZ), Math.min(1, dt * 10));
+      camera.lookAt(playerGroup.position.x, 1.45, playerGroup.position.z);
+    }
+
+    function updateWorldEffects(dt, timeSec) {
+      // Пульсация кольца и стержня крио-приёмника
+      if (receiverRingMesh) {
+        const s = 1 + Math.sin(timeSec * 3.5) * 0.03;
+        receiverRingMesh.scale.set(s, s, 1);
+        receiverRingMesh.material.opacity = state.snowInBucket > 0 ? 0.92 : 0.58;
+      }
+      if (receiverCoreMesh) {
+        receiverCoreMesh.rotation.y += dt * (state.snowInBucket > 0 ? 4.5 : 1.1);
+        receiverCoreMesh.material.emissiveIntensity = state.snowInBucket > 0 ? 2.2 : 1.25;
+      }
+
+      // Подсветка сугробов при ударе лопатой
+      for (const m of snowMounds) {
+        if (m.hitFlash > 0) {
+          m.hitFlash = Math.max(0, m.hitFlash - dt * 4);
+          m.group.children.forEach(ch => {
+            if (ch.material && ch.material.emissive) {
+              ch.material.emissiveIntensity = 0.08 + m.hitFlash * 0.55;
+            }
+          });
+        }
+      }
+
+      // Падающий снег
+      for (const points of snowParticles) {
+        const posAttr = points.geometry.getAttribute('position');
+        const arr = posAttr.array;
+        const fallSpeed = 2.6 + state.wave * 0.35;
+        for (let i = 0; i < arr.length; i += 3) {
+          arr[i] += Math.sin(timeSec + i) * 0.35 * dt;
+          arr[i + 1] -= fallSpeed * dt;
+          arr[i + 2] += Math.cos(timeSec * 0.8 + i) * 0.25 * dt;
+
+          if (arr[i + 1] < 0.1) {
+            arr[i + 1] = 24 + Math.random() * 5;
+            arr[i] = (Math.random() - 0.5) * 110;
+            arr[i + 2] = (Math.random() - 0.5) * 110;
+          }
+        }
+        posAttr.needsUpdate = true;
+      }
+    }
+
+    let lastFrameTime = performance.now();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+      const timeSec = now * 0.001;
+
+      if (state.started && !state.shopOpen && !state.loreOpen) {
+        updatePlayerAndGameplay(dt, timeSec);
+        updateMachines(dt);
+        updatePedestrians(dt, timeSec);
+        updateSkiers(dt, timeSec);
+        updateTraffic(dt);
+
+        state.saveTimer += dt;
+        if (state.saveTimer >= 4.0) {
+          state.saveTimer = 0;
+          saveProgressToStorage();
+        }
+      } else if (!state.started) {
+        // Динамическая операторская камера вокруг 3D-персонажа Инженера Орлова во время диалога
+        const frame = PROLOGUE_FRAMES[state.prologueStep] || PROLOGUE_FRAMES[0];
+        const ox = orlovGroup.position.x;
+        const oz = orlovGroup.position.z;
+
+        let desiredPos;
+        let desiredLook;
+
+        if (frame.cameraFocus === 'orlov_receiver') {
+          desiredPos = new THREE.Vector3(ox + 4.8, 3.6, oz + 5.2);
+          desiredLook = new THREE.Vector3((ox + CONFIG.receiverPos.x) * 0.5, 2.0, (oz + CONFIG.receiverPos.z) * 0.5);
+        } else if (frame.cameraFocus === 'orlov_hero') {
+          desiredPos = new THREE.Vector3(ox - 2.6, 3.1, oz + 5.8);
+          desiredLook = new THREE.Vector3(ox, 1.85, oz);
+        } else {
+          const sway = Math.sin(timeSec * 0.65) * 0.85;
+          desiredPos = new THREE.Vector3(ox + 3.6 + sway, 3.2, oz + 4.9);
+          desiredLook = new THREE.Vector3(ox - 0.8, 1.65, oz - 1.2);
+        }
+
+        camera.position.lerp(desiredPos, Math.min(1, dt * 4.5));
+        camera.lookAt(desiredLook);
+      }
+
+      updateEngineerOrlov(dt, timeSec);
+      if (!state.started) {
+        updatePedestrians(dt * 0.5, timeSec);
+        updateSkiers(dt * 0.65, timeSec);
+        updateTraffic(dt * 0.6);
+      }
+      updateWorldEffects(dt, timeSec);
+      renderer.render(scene, camera);
+    }
+
+    // --- ИНИЦИАЛИЗАЦИЯ ---
+    try {
+      loadProgressFromStorage();
+      state.started = true;
+      buildEngineerOrlov();
+      buildEnvironment();
+      buildReceiverStation();
+      buildPlayer();
+      rebuildMachineEntities();
+      buildFallingSnow();
+      populateWaveMounds(state.wave);
+      updateLocationButtonsUI();
+
+      ui.storyModal.classList.add('hidden');
+      ui.hudTop.classList.remove('hidden');
+      ui.hudBottom.classList.remove('hidden');
+      if (state.radioLogs.length === 0) {
+        appendRadioLog(STORY_PHASES[Math.min(state.currentPhaseIndex, STORY_PHASES.length - 1)].radio);
+      }
+
+      updateHUD();
+      requestAnimationFrame(animate);
+    } catch (err) {
+      console.error('Ошибка инициализации игры:', err);
+      showToast('Произошла ошибка при запуске 3D-сцены. Обновите страницу.');
+    }
+  </script>
+</body>
+</html>
